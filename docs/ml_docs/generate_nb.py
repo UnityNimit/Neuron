@@ -17,7 +17,7 @@ import seaborn as sns
 
 from sklearn.model_selection import train_test_split, StratifiedKFold, cross_validate
 from sklearn.preprocessing import StandardScaler, RobustScaler
-from sklearn.decomposition import PCA
+from sklearn.decomposition import PCA, KernelPCA
 from sklearn.manifold import TSNE
 from sklearn.cluster import KMeans, DBSCAN, Birch
 from sklearn.neighbors import NearestNeighbors, KNeighborsClassifier
@@ -26,6 +26,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.naive_bayes import GaussianNB, MultinomialNB
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.neural_network import MLPClassifier
 import xgboost as xgb
 
 from sklearn.metrics import (
@@ -35,6 +36,19 @@ from sklearn.metrics import (
     silhouette_score, davies_bouldin_score, classification_report
 )
 from sklearn.feature_extraction.text import TfidfVectorizer
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def get_data_path(filename):
+    if os.path.exists(filename):
+        return filename
+    cand1 = os.path.join(SCRIPT_DIR, filename)
+    if os.path.exists(cand1):
+        return cand1
+    cand2 = os.path.join(os.getcwd(), 'docs', 'ml_docs', filename)
+    if os.path.exists(cand2):
+        return cand2
+    return cand1
 
 print("Initializing Notebook Generation Pipeline...")
 
@@ -123,7 +137,7 @@ In modern software engineering environments like Neuron, automated code intellig
    * Rigorous empirical data quality audit (addressing duplicate instances and contradictory labels).
    * Mathematical feature derivation of software science ratios and non-linear power-law transformations.
    * Unsupervised anomaly detection using **DBSCAN** (density-based noise isolation) and **BIRCH** clustering as mandated by the course curriculum.
-   * Multi-algorithm comparative benchmark: Logistic Regression (L1 Lasso vs. L2 Ridge regularization), Decision Trees (Bias-Variance tradeoff & pruning), K-Nearest Neighbors, Gaussian Naive Bayes (MLE parameter estimation), Support Vector Machines (Linear vs. RBF kernel), Random Forest (Bagging), and Cost-Sensitive XGBoost (Gradient Boosting with loss re-weighting).
+   * Multi-algorithm comparative benchmark spanning 9 models: Logistic Regression (L1 Lasso vs. L2 Ridge regularization), Decision Trees (Bias-Variance tradeoff & pruning), K-Nearest Neighbors, Gaussian Naive Bayes (MLE parameter estimation), Support Vector Machines (RBF kernel), Multi-Layer Perceptron Artificial Neural Networks (MLP / ANN), Random Forest (Bagging), and Cost-Sensitive XGBoost (Gradient Boosting with loss re-weighting).
    * Statistical confidence intervals, precision-recall threshold calibration, and asymmetric cost-matrix optimization.
 
 2. **Part 2: Semantic NLP Vulnerability Detection (Code Token Analysis - CodeXGLUE Benchmark)**
@@ -238,7 +252,7 @@ print(f"Imbalance Ratio (Clean : Defect):      {n_clean / n_defect:.2f} : 1")
 print("=" * 65)"""
 
 def exec_c4():
-    csv_path = r'docs\ml_docs\nasa_jm1.csv'
+    csv_path = get_data_path('nasa_jm1.csv')
     if not os.path.exists(csv_path):
         from sklearn.datasets import fetch_openml
         jm1_data = fetch_openml(name='jm1', version=1, as_frame=True, parser='auto')
@@ -403,8 +417,8 @@ To eliminate power-law scale distortion, we apply the element-wise natural log t
 $$x_{\text{trans}} = \ln(1 + \max(0, x))$$
 Followed by robust centering via `RobustScaler` (subtracting median and dividing by interquartile range $IQR = Q_3 - Q_1$) to prevent outliers from distorting Euclidean distances.
 
-### Unsupervised Projection: PCA vs t-SNE
-We perform Principal Component Analysis (PCA) for Scree Plot variance evaluation and compare it against t-SNE (t-Distributed Stochastic Neighbor Embedding) to visually examine neighborhood structure.""")
+### Unsupervised Projection: PCA vs Kernel PCA vs t-SNE
+We perform Principal Component Analysis (PCA) for Scree Plot variance evaluation, Kernel PCA (RBF kernel) for non-linear manifold projection, and t-SNE (t-Distributed Stochastic Neighbor Embedding) to visually examine neighborhood structure.""")
 
 # =========================================================================
 # CELL 8: FEATURE ENGINEERING & DIMENSIONALITY REDUCTION PLOTS
@@ -431,35 +445,44 @@ X_scaled = scaler.fit_transform(X_log)
 pca_full = PCA().fit(X_scaled)
 cum_var = np.cumsum(pca_full.explained_variance_ratio_)
 
-fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+fig, axes = plt.subplots(1, 4, figsize=(22, 5))
 
 # Scree Plot
 axes[0].plot(range(1, len(cum_var) + 1), cum_var, marker='o', color='#2980b9', lw=2)
 axes[0].axhline(y=0.90, color='r', linestyle='--', label='90% Variance Threshold')
-axes[0].set_title('PCA Scree Plot (Cumulative Explained Variance)', fontsize=11, fontweight='bold')
+axes[0].set_title('PCA Scree Plot (Cumulative Variance)', fontsize=10, fontweight='bold')
 axes[0].set_xlabel('Principal Component Index')
 axes[0].set_ylabel('Cumulative Variance Ratio')
-axes[0].legend()
+axes[0].legend(fontsize=8)
 
-# 2D PCA Scatter
+# 2D Linear PCA Scatter
 pca_2d = PCA(n_components=2)
 X_pca_2d = pca_2d.fit_transform(X_scaled)
-sns.scatterplot(x=X_pca_2d[:, 0], y=X_pca_2d[:, 1], hue=y_all, alpha=0.5, s=20, 
+sns.scatterplot(x=X_pca_2d[:, 0], y=X_pca_2d[:, 1], hue=y_all, alpha=0.5, s=15, 
                 palette=['#4a90e2', '#e74c3c'], ax=axes[1])
-axes[1].set_title('2D PCA Projection of Code Modules', fontsize=11, fontweight='bold')
+axes[1].set_title('2D Linear PCA Projection', fontsize=10, fontweight='bold')
 axes[1].set_xlabel(f'PC1 ({pca_2d.explained_variance_ratio_[0]*100:.1f}%)')
 axes[1].set_ylabel(f'PC2 ({pca_2d.explained_variance_ratio_[1]*100:.1f}%)')
 
-# 2D t-SNE Scatter (Subsampled for computation efficiency)
+# 2D Kernel PCA (RBF Kernel) Scatter
 sub_idx = np.random.choice(len(X_scaled), 2000, replace=False)
+kpca = KernelPCA(n_components=2, kernel='rbf', gamma=0.05, random_state=42)
+X_kpca = kpca.fit_transform(X_scaled[sub_idx[:1500]])
+sns.scatterplot(x=X_kpca[:, 0], y=X_kpca[:, 1], hue=y_all[sub_idx[:1500]], alpha=0.5, s=15, 
+                palette=['#4a90e2', '#e74c3c'], ax=axes[2])
+axes[2].set_title('2D Kernel PCA (RBF Kernel)', fontsize=10, fontweight='bold')
+axes[2].set_xlabel('KPCA Component 1')
+axes[2].set_ylabel('KPCA Component 2')
+
+# 2D t-SNE Scatter
 tsne = TSNE(n_components=2, perplexity=35, random_state=42)
 X_tsne = tsne.fit_transform(X_scaled[sub_idx])
 
-sns.scatterplot(x=X_tsne[:, 0], y=X_tsne[:, 1], hue=y_all[sub_idx], alpha=0.6, s=20, 
-                palette=['#4a90e2', '#e74c3c'], ax=axes[2])
-axes[2].set_title('2D t-SNE Non-Linear Manifold Projection', fontsize=11, fontweight='bold')
-axes[2].set_xlabel('t-SNE Dimension 1')
-axes[2].set_ylabel('t-SNE Dimension 2')
+sns.scatterplot(x=X_tsne[:, 0], y=X_tsne[:, 1], hue=y_all[sub_idx], alpha=0.5, s=15, 
+                palette=['#4a90e2', '#e74c3c'], ax=axes[3])
+axes[3].set_title('2D t-SNE Manifold Projection', fontsize=10, fontweight='bold')
+axes[3].set_xlabel('t-SNE Dimension 1')
+axes[3].set_ylabel('t-SNE Dimension 2')
 
 plt.tight_layout()
 plt.show()
@@ -489,32 +512,40 @@ def exec_c8():
     pca_full = PCA().fit(X_scaled)
     cum_var = np.cumsum(pca_full.explained_variance_ratio_)
 
-    fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+    fig, axes = plt.subplots(1, 4, figsize=(22, 5))
 
     axes[0].plot(range(1, len(cum_var) + 1), cum_var, marker='o', color='#2980b9', lw=2)
     axes[0].axhline(y=0.90, color='r', linestyle='--', label='90% Variance Threshold')
-    axes[0].set_title('PCA Scree Plot (Cumulative Explained Variance)', fontsize=11, fontweight='bold')
+    axes[0].set_title('PCA Scree Plot (Cumulative Variance)', fontsize=10, fontweight='bold')
     axes[0].set_xlabel('Principal Component Index')
     axes[0].set_ylabel('Cumulative Variance Ratio')
-    axes[0].legend()
+    axes[0].legend(fontsize=8)
 
     pca_2d = PCA(n_components=2)
     X_pca_2d = pca_2d.fit_transform(X_scaled)
-    sns.scatterplot(x=X_pca_2d[:, 0], y=X_pca_2d[:, 1], hue=y_all, alpha=0.5, s=20, 
+    sns.scatterplot(x=X_pca_2d[:, 0], y=X_pca_2d[:, 1], hue=y_all, alpha=0.5, s=15, 
                     palette=['#4a90e2', '#e74c3c'], ax=axes[1])
-    axes[1].set_title('2D PCA Projection of Code Modules', fontsize=11, fontweight='bold')
+    axes[1].set_title('2D Linear PCA Projection', fontsize=10, fontweight='bold')
     axes[1].set_xlabel(f'PC1 ({pca_2d.explained_variance_ratio_[0]*100:.1f}%)')
     axes[1].set_ylabel(f'PC2 ({pca_2d.explained_variance_ratio_[1]*100:.1f}%)')
 
     sub_idx = np.random.choice(len(X_scaled), 2000, replace=False)
+    kpca = KernelPCA(n_components=2, kernel='rbf', gamma=0.05, random_state=42)
+    X_kpca = kpca.fit_transform(X_scaled[sub_idx[:1500]])
+    sns.scatterplot(x=X_kpca[:, 0], y=X_kpca[:, 1], hue=y_all[sub_idx[:1500]], alpha=0.5, s=15, 
+                    palette=['#4a90e2', '#e74c3c'], ax=axes[2])
+    axes[2].set_title('2D Kernel PCA (RBF Kernel)', fontsize=10, fontweight='bold')
+    axes[2].set_xlabel('KPCA Component 1')
+    axes[2].set_ylabel('KPCA Component 2')
+
     tsne = TSNE(n_components=2, perplexity=35, random_state=42)
     X_tsne = tsne.fit_transform(X_scaled[sub_idx])
 
-    sns.scatterplot(x=X_tsne[:, 0], y=X_tsne[:, 1], hue=y_all[sub_idx], alpha=0.6, s=20, 
-                    palette=['#4a90e2', '#e74c3c'], ax=axes[2])
-    axes[2].set_title('2D t-SNE Non-Linear Manifold Projection', fontsize=11, fontweight='bold')
-    axes[2].set_xlabel('t-SNE Dimension 1')
-    axes[2].set_ylabel('t-SNE Dimension 2')
+    sns.scatterplot(x=X_tsne[:, 0], y=X_tsne[:, 1], hue=y_all[sub_idx], alpha=0.5, s=15, 
+                    palette=['#4a90e2', '#e74c3c'], ax=axes[3])
+    axes[3].set_title('2D t-SNE Manifold Projection', fontsize=10, fontweight='bold')
+    axes[3].set_xlabel('t-SNE Dimension 1')
+    axes[3].set_ylabel('t-SNE Dimension 2')
 
     plt.tight_layout()
     plt.show()
@@ -757,22 +788,23 @@ pos_count = (y_train == 1).sum()
 scale_weight = neg_count / pos_count
 
 models_dict = {
-    'Logistic Regression (L2)': LogisticRegression(penalty='l2', C=0.5, class_weight='balanced', random_state=42),
-    'Logistic Regression (L1)': LogisticRegression(penalty='l1', solver='liblinear', C=0.2, class_weight='balanced', random_state=42),
-    'Decision Tree (Pruned d=5)': DecisionTreeClassifier(max_depth=5, class_weight='balanced', random_state=42),
-    'K-Nearest Neighbors (k=15)': KNeighborsClassifier(n_neighbors=15, weights='distance'),
-    'Gaussian Naive Bayes (MLE)': GaussianNB(),
-    'SVM (RBF Kernel)': SVC(C=1.0, kernel='rbf', class_weight='balanced', probability=True, random_state=42),
-    'Random Forest (Bagging)': RandomForestClassifier(n_estimators=200, max_depth=8, class_weight='balanced', random_state=42),
     'XGBoost (Cost-Sensitive)': xgb.XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.05, 
-                                                 scale_pos_weight=scale_weight, random_state=42, eval_metric='logloss')
+                                                 scale_pos_weight=scale_weight, random_state=42, eval_metric='logloss'),
+    'Random Forest (Bagging)': RandomForestClassifier(n_estimators=200, max_depth=8, class_weight='balanced', random_state=42),
+    'SVM (RBF Kernel)': SVC(C=1.0, kernel='rbf', class_weight='balanced', probability=True, random_state=42),
+    'Neural Network (MLP / ANN)': MLPClassifier(hidden_layer_sizes=(32, 16), max_iter=200, random_state=42, early_stopping=True),
+    'Logistic Regression (L1)': LogisticRegression(penalty='l1', solver='liblinear', C=0.2, class_weight='balanced', random_state=42),
+    'Logistic Regression (L2)': LogisticRegression(penalty='l2', C=0.5, class_weight='balanced', random_state=42),
+    'Gaussian Naive Bayes (MLE)': GaussianNB(),
+    'K-Nearest Neighbors (k=15)': KNeighborsClassifier(n_neighbors=15, weights='distance'),
+    'Decision Tree (Pruned d=5)': DecisionTreeClassifier(max_depth=5, class_weight='balanced', random_state=42)
 }
 
 # Fit all models on training set
 for m_name, m_obj in models_dict.items():
     m_obj.fit(X_train, y_train)
 
-print(f"All 8 algorithms successfully trained on N = {len(X_train)} samples.")"""
+print(f"All 9 algorithms successfully trained on N = {len(X_train)} samples.")"""
 
 def exec_c12():
     X_scaled = STATE['X_scaled']
@@ -825,21 +857,22 @@ def exec_c12():
     scale_weight = neg_count / pos_count
 
     models_dict = {
-        'Logistic Regression (L2)': LogisticRegression(penalty='l2', C=0.5, class_weight='balanced', random_state=42),
-        'Logistic Regression (L1)': LogisticRegression(penalty='l1', solver='liblinear', C=0.2, class_weight='balanced', random_state=42),
-        'Decision Tree (Pruned d=5)': DecisionTreeClassifier(max_depth=5, class_weight='balanced', random_state=42),
-        'K-Nearest Neighbors (k=15)': KNeighborsClassifier(n_neighbors=15, weights='distance'),
-        'Gaussian Naive Bayes (MLE)': GaussianNB(),
-        'SVM (RBF Kernel)': SVC(C=1.0, kernel='rbf', class_weight='balanced', probability=True, random_state=42),
-        'Random Forest (Bagging)': RandomForestClassifier(n_estimators=200, max_depth=8, class_weight='balanced', random_state=42),
         'XGBoost (Cost-Sensitive)': xgb.XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.05, 
-                                                     scale_pos_weight=scale_weight, random_state=42, eval_metric='logloss')
+                                                     scale_pos_weight=scale_weight, random_state=42, eval_metric='logloss'),
+        'Random Forest (Bagging)': RandomForestClassifier(n_estimators=200, max_depth=8, class_weight='balanced', random_state=42),
+        'SVM (RBF Kernel)': SVC(C=1.0, kernel='rbf', class_weight='balanced', probability=True, random_state=42),
+        'Neural Network (MLP / ANN)': MLPClassifier(hidden_layer_sizes=(32, 16), max_iter=200, random_state=42, early_stopping=True),
+        'Logistic Regression (L1)': LogisticRegression(penalty='l1', solver='liblinear', C=0.2, class_weight='balanced', random_state=42),
+        'Logistic Regression (L2)': LogisticRegression(penalty='l2', C=0.5, class_weight='balanced', random_state=42),
+        'Gaussian Naive Bayes (MLE)': GaussianNB(),
+        'K-Nearest Neighbors (k=15)': KNeighborsClassifier(n_neighbors=15, weights='distance'),
+        'Decision Tree (Pruned d=5)': DecisionTreeClassifier(max_depth=5, class_weight='balanced', random_state=42)
     }
 
     for m_name, m_obj in models_dict.items():
         m_obj.fit(X_train, y_train)
 
-    print(f"All 8 algorithms successfully trained on N = {len(X_train)} samples.")
+    print(f"All 9 algorithms successfully trained on N = {len(X_train)} samples.")
 
     STATE['X_train'] = X_train
     STATE['X_test'] = X_test
@@ -910,7 +943,7 @@ for name, model in models_dict.items():
 
 res_df = pd.DataFrame(results).sort_values(by='ROC-AUC', ascending=False).reset_index(drop=True)
 print("=" * 115)
-print("COMPREHENSIVE MACHINE LEARNING MODEL BENCHMARK (TEST SET N = 1,631)")
+print("COMPREHENSIVE MACHINE LEARNING MODEL BENCHMARK (TEST SET N = 1,764)")
 print("=" * 115)
 pd.set_option('display.width', 1000)
 pd.set_option('display.float_format', lambda x: f'{x:.4f}')
@@ -973,20 +1006,48 @@ ax1.legend(loc='upper right')
 ax1.set_title('Optimal Decision Threshold Calibration Under Asymmetric Cost (C_FN = 5x C_FP)', fontsize=12, fontweight='bold')
 plt.show()
 
-# Confusion Matrices: Default vs Calibrated
+# Baseline Unweighted Model vs Cost-Sensitive Calibrated Model
+unweighted_xgb = xgb.XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.05, 
+                                   scale_pos_weight=1.0, random_state=42, eval_metric=\'logloss\')
+unweighted_xgb.fit(X_train, y_train)
+y_pred_unw = unweighted_xgb.predict(X_test)
+cm_unw = confusion_matrix(y_test, y_pred_unw)
+cost_unw = int(1 * cm_unw[0, 1] + 5 * cm_unw[1, 0])
+rec_unw = float(recall_score(y_test, y_pred_unw))
+
+cost_def = int(cost_vals[np.argmin(np.abs(thresholds - 0.5))])
+cost_opt = int(cost_vals[best_idx])
+savings_vs_unw = (1 - cost_opt / cost_unw) * 100
+savings_vs_def = (1 - cost_opt / cost_def) * 100
+
+print("-" * 65)
+print("OPERATIONAL COST MATRIX ANALYSIS (C_FP = 1, C_FN = 5)")
+print("-" * 65)
+print(f"Unweighted Baseline Cost:              {cost_unw} Units (Defect Recall: {rec_unw*100:.2f}%)")
+print(f"Cost-Sensitive XGBoost (θ=0.50):        {cost_def} Units (Defect Recall: {rec_vals[np.argmin(np.abs(thresholds-0.5))]*100:.2f}%)")
+print(f"Cost-Calibrated XGBoost (θ*={opt_thresh:.2f}):      {cost_opt} Units (Defect Recall: {rec_vals[best_idx]*100:.2f}%)")
+print(f"Total Inspection Cost Savings:         {savings_vs_unw:.2f}% vs Unweighted Baseline (-{savings_vs_def:.2f}% vs θ=0.50)")
+print("=" * 65)
+
+# Confusion Matrices: 3-Way Comparative Analysis
 y_pred_def = (xgb_probs >= 0.50).astype(int)
 y_pred_opt = (xgb_probs >= opt_thresh).astype(int)
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-sns.heatmap(confusion_matrix(y_test, y_pred_def), annot=True, fmt='d', cmap='Blues', ax=axes[0])
-axes[0].set_title(f'XGBoost (Standard θ=0.50)\\nTotal Cost: {cost_vals[np.argmin(np.abs(thresholds-0.5))]} Units', fontweight='bold')
-axes[0].set_xlabel('Predicted')
-axes[0].set_ylabel('Actual')
+fig, axes = plt.subplots(1, 3, figsize=(16, 4))
+sns.heatmap(cm_unw, annot=True, fmt=\'d\', cmap=\'Oranges\', ax=axes[0])
+axes[0].set_title(f\'Unweighted Baseline (θ=0.50)\\nCost: {cost_unw} Units | Recall: {rec_unw*100:.1f}%\\n(FN={cm_unw[1,0]} Missed Bugs)\', fontweight=\'bold\')
+axes[0].set_xlabel(\'Predicted\')
+axes[0].set_ylabel(\'Actual\')
 
-sns.heatmap(confusion_matrix(y_test, y_pred_opt), annot=True, fmt='d', cmap='Greens', ax=axes[1])
-axes[1].set_title(f'XGBoost (Cost-Calibrated θ*={opt_thresh:.2f})\\nTotal Cost: {cost_vals[best_idx]} Units (-{(1 - cost_vals[best_idx]/cost_vals[np.argmin(np.abs(thresholds-0.5))])*100:.1f}%)', fontweight='bold')
-axes[1].set_xlabel('Predicted')
-axes[1].set_ylabel('Actual')
+sns.heatmap(confusion_matrix(y_test, y_pred_def), annot=True, fmt=\'d\', cmap=\'Blues\', ax=axes[1])
+axes[1].set_title(f\'Cost-Sensitive (θ=0.50)\\nCost: {cost_def} Units | Recall: {rec_vals[np.argmin(np.abs(thresholds-0.5))]*100:.1f}%\\n(FN={confusion_matrix(y_test, y_pred_def)[1,0]} Missed Bugs)\', fontweight=\'bold\')
+axes[1].set_xlabel(\'Predicted\')
+axes[1].set_ylabel(\'Actual\')
+
+sns.heatmap(confusion_matrix(y_test, y_pred_opt), annot=True, fmt=\'d\', cmap=\'Greens\', ax=axes[2])
+axes[2].set_title(f\'Cost-Calibrated (θ*={opt_thresh:.2f})\\nCost: {cost_opt} Units (-{savings_vs_unw:.1f}%)\\nRecall: {rec_vals[best_idx]*100:.1f}% (FN={confusion_matrix(y_test, y_pred_opt)[1,0]})\', fontweight=\'bold\')
+axes[2].set_xlabel(\'Predicted\')
+axes[2].set_ylabel(\'Actual\')
 plt.tight_layout()
 plt.show()"""
 
@@ -1033,7 +1094,7 @@ def exec_c14():
 
     res_df = pd.DataFrame(results).sort_values(by='ROC-AUC', ascending=False).reset_index(drop=True)
     print("=" * 115)
-    print("COMPREHENSIVE MACHINE LEARNING MODEL BENCHMARK (TEST SET N = 1,631)")
+    print(f"COMPREHENSIVE MACHINE LEARNING MODEL BENCHMARK (TEST SET N = {len(y_test):,})")
     print("=" * 115)
     pd.set_option('display.width', 1000)
     pd.set_option('display.float_format', lambda x: f'{x:.4f}')
@@ -1094,26 +1155,50 @@ def exec_c14():
     ax1.set_title('Optimal Decision Threshold Calibration Under Asymmetric Cost (C_FN = 5x C_FP)', fontsize=12, fontweight='bold')
     plt.show()
 
+    # Baseline Unweighted Model vs Cost-Sensitive Calibrated Model
+    unweighted_xgb = xgb.XGBClassifier(n_estimators=200, max_depth=4, learning_rate=0.05, 
+                                       scale_pos_weight=1.0, random_state=42, eval_metric='logloss')
+    unweighted_xgb.fit(X_train, y_train)
+    y_pred_unw = unweighted_xgb.predict(X_test)
+    cm_unw = confusion_matrix(y_test, y_pred_unw)
+    cost_unw = int(1 * cm_unw[0, 1] + 5 * cm_unw[1, 0])
+    rec_unw = float(recall_score(y_test, y_pred_unw))
+
+    cost_def = int(cost_vals[np.argmin(np.abs(thresholds - 0.5))])
+    cost_opt = int(cost_vals[best_idx])
+    savings_vs_unw = (1 - cost_opt / cost_unw) * 100
+    savings_vs_def = (1 - cost_opt / cost_def) * 100
+
+    print("-" * 65)
+    print("OPERATIONAL COST MATRIX ANALYSIS (C_FP = 1, C_FN = 5)")
+    print("-" * 65)
+    print(f"Unweighted Baseline Cost:              {cost_unw} Units (Defect Recall: {rec_unw*100:.2f}%)")
+    print(f"Cost-Sensitive XGBoost (θ=0.50):        {cost_def} Units (Defect Recall: {rec_vals[np.argmin(np.abs(thresholds-0.5))]*100:.2f}%)")
+    print(f"Cost-Calibrated XGBoost (θ*={opt_thresh:.2f}):      {cost_opt} Units (Defect Recall: {rec_vals[best_idx]*100:.2f}%)")
+    print(f"Total Inspection Cost Savings:         {savings_vs_unw:.2f}% vs Unweighted Baseline (-{savings_vs_def:.2f}% vs θ=0.50)")
+    print("=" * 65)
+
+    # Confusion Matrices: 3-Way Comparative Analysis
     y_pred_def = (xgb_probs >= 0.50).astype(int)
     y_pred_opt = (xgb_probs >= opt_thresh).astype(int)
 
-    cost_def = cost_vals[np.argmin(np.abs(thresholds - 0.5))]
-    cost_opt = cost_vals[best_idx]
-
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    sns.heatmap(confusion_matrix(y_test, y_pred_def), annot=True, fmt='d', cmap='Blues', ax=axes[0])
-    axes[0].set_title(f'XGBoost (Standard θ=0.50)\nTotal Cost: {cost_def} Units', fontweight='bold')
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4))
+    sns.heatmap(cm_unw, annot=True, fmt='d', cmap='Oranges', ax=axes[0])
+    axes[0].set_title(f'Unweighted Baseline (θ=0.50)\nCost: {cost_unw} Units | Recall: {rec_unw*100:.1f}%\n(FN={cm_unw[1,0]} Missed Bugs)', fontweight='bold')
     axes[0].set_xlabel('Predicted')
     axes[0].set_ylabel('Actual')
 
-    sns.heatmap(confusion_matrix(y_test, y_pred_opt), annot=True, fmt='d', cmap='Greens', ax=axes[1])
-    savings = (1 - cost_opt / cost_def) * 100
-    axes[1].set_title(f'XGBoost (Cost-Calibrated θ*={opt_thresh:.2f})\nTotal Cost: {cost_opt} Units (-{savings:.1f}%)', fontweight='bold')
+    sns.heatmap(confusion_matrix(y_test, y_pred_def), annot=True, fmt='d', cmap='Blues', ax=axes[1])
+    axes[1].set_title(f'Cost-Sensitive (θ=0.50)\nCost: {cost_def} Units | Recall: {rec_vals[np.argmin(np.abs(thresholds-0.5))]*100:.1f}%\n(FN={confusion_matrix(y_test, y_pred_def)[1,0]} Missed Bugs)', fontweight='bold')
     axes[1].set_xlabel('Predicted')
     axes[1].set_ylabel('Actual')
+
+    sns.heatmap(confusion_matrix(y_test, y_pred_opt), annot=True, fmt='d', cmap='Greens', ax=axes[2])
+    axes[2].set_title(f'Cost-Calibrated (θ*={opt_thresh:.2f})\nCost: {cost_opt} Units (-{savings_vs_unw:.1f}%)\nRecall: {rec_vals[best_idx]*100:.1f}% (FN={confusion_matrix(y_test, y_pred_opt)[1,0]})', fontweight='bold')
+    axes[2].set_xlabel('Predicted')
+    axes[2].set_ylabel('Actual')
     plt.tight_layout()
     plt.show()
-
 add_code(code_c14, exec_c14)
 
 # =========================================================================
@@ -1179,7 +1264,7 @@ print(f"Test Set ROC-AUC: {roc_auc_score(y_c_test, y_c_prob):.4f}")
 print("=" * 65)"""
 
 def exec_c16():
-    vuln_json_path = r'docs\ml_docs\code_vulnerabilities.json'
+    vuln_json_path = get_data_path('code_vulnerabilities.json')
     with open(vuln_json_path, 'r', encoding='utf-8') as f:
         code_data = json.load(f)
 
@@ -1378,7 +1463,7 @@ notebook = {
     "nbformat_minor": 5
 }
 
-output_nb_path = r'docs\ml_docs\Neuron_ML_Anomaly_Detection.ipynb'
+output_nb_path = get_data_path('Neuron_ML_Anomaly_Detection.ipynb')
 with open(output_nb_path, 'w', encoding='utf-8') as f:
     json.dump(notebook, f, indent=1)
 

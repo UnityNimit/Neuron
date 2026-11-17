@@ -80,6 +80,8 @@ src-tauri/binaries/*
 onnx_models/
 *.onnx
 *.tar.gz
+*.zip
+*.vsix
 *.pkl
 *.joblib
 *.dat

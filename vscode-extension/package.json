@@ -1,0 +1,118 @@
+{
+  "name": "neuron-spatial-map",
+  "displayName": "Neuron Spatial Map",
+  "description": "High-performance WebGPU celestial codebase map, AST visualizer, and spatial code navigation for VS Code.",
+  "version": "1.2.1",
+  "icon": "icon.png",
+  "license": "MIT",
+  "publisher": "NimitAryan",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UnityNimit/Neuron"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Visualization",
+    "Programming Languages",
+    "Education"
+  ],
+  "keywords": [
+    "spatial map",
+    "code graph",
+    "ast",
+    "dependency graph",
+    "architecture",
+    "visualization",
+    "webgpu",
+    "pixijs"
+  ],
+  "activationEvents": [
+    "onCommand:neuron.openSpatialMap",
+    "onCommand:neuron.refreshSpatialMap",
+    "onWebviewPanel:neuronSpatialMap"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "neuron.openSpatialMap",
+        "title": "Neuron: Open Spatial Map (Beside Code)",
+        "category": "Neuron"
+      },
+      {
+        "command": "neuron.refreshSpatialMap",
+        "title": "Neuron: Refresh Spatial Graph",
+        "category": "Neuron"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "neuron.openSpatialMap",
+          "group": "navigation@100"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "neuron.openSpatialMap"
+        },
+        {
+          "command": "neuron.refreshSpatialMap"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Neuron Spatial Map",
+      "properties": {
+        "neuron.spatial.lineScale": {
+          "type": "number",
+          "default": 2.5,
+          "description": "Global connecting line scale multiplier"
+        },
+        "neuron.spatial.physicsSimulation": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enables real-time WebGPU node repulsion, collision, and spring physics"
+        },
+        "neuron.spatial.minimap": {
+          "type": "boolean",
+          "default": true,
+          "description": "Renders real-time radar minimap in canvas corner"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build:webview": "vite build",
+    "build:extension": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --target=node20",
+    "build": "npm run build:webview && npm run build:extension",
+    "package": "vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "d3-force": "^3.0.0",
+    "lucide-react": "^1.31.0",
+    "pixi-viewport": "^6.0.3",
+    "pixi.js": "^8.19.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.26.9",
+    "@babel/traverse": "^7.26.9",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/babel__traverse": "^7.20.6",
+    "@types/d3-force": "^3.0.10",
+    "@types/node": "^20.17.19",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/vscode": "^1.85.0",
+    "@vitejs/plugin-react": "^6.0.4",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.7.3",
+    "vite": "^8.2.1"
+  }
+}

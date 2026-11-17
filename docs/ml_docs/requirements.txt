@@ -1,0 +1,11 @@
+# Neuron ML Subsystem - Python Dependencies
+# Course Code: CSE2032 Machine Learning
+
+numpy>=1.26.0
+pandas>=2.1.0
+scipy>=1.12.0
+scikit-learn>=1.4.0
+xgboost>=3.0.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+jupyter>=1.0.0
