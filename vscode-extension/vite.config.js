@@ -13,6 +13,7 @@ export default defineConfig({
     rollupOptions: {
       input: path.resolve(__dirname, 'webview/index.html'),
       output: {
+        inlineDynamicImports: true,
         entryFileNames: 'assets/[name].js',
         chunkFileNames: 'assets/[name].js',
         assetFileNames: 'assets/[name].[ext]'

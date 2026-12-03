@@ -52,12 +52,12 @@ export default function PhysicsSettingsDrawer({
 
   return (
     <div
-      className="floating-drawer glass-drawer flex flex-col font-sans select-none"
+      className="floating-drawer obsidian-drawer flex flex-col font-sans select-none"
       onClick={(e) => e.stopPropagation()}
     >
       {/* Drawer Header */}
-      <div className="h-12 px-4 border-b border-slate-700/60 flex items-center justify-between shrink-0">
-        <span className="font-mono text-[12px] font-semibold text-slate-200 tracking-wide uppercase">
+      <div className="h-10 px-4 border-b border-[#242628] flex items-center justify-between shrink-0">
+        <span className="font-mono text-[11px] font-semibold text-[#e2e8f0] tracking-wide uppercase">
           Physics & Spatial Laws
         </span>
         <div className="flex items-center gap-1">

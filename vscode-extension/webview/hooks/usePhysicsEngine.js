@@ -47,7 +47,7 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
   const draggedNodeRef = useRef(null);
   const spawnTimerRef = useRef(null);
 
-  // Master RAM Cache (Direct Zero-Copy Access for WebGL Canvas)
+  // Master RAM Cache (Direct Zero-Copy Access for WebGL/WebGPU Canvas)
   const simDataRef = useRef({
     nodes: [],
     edges: [],
@@ -240,10 +240,11 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
 
     const existingMap = new Map(simDataRef.current.nodes.map(n => [n.id, n]));
 
-    // 3. Compile Celestial Node Graph
+    // 3. Compile Celestial Node Graph (matches original IDE nodeType tiers)
     const rawNodes = sanitizedIncomingNodes.map((n, idx) => {
       const existing = existingMap.get(n.id);
-      const nodeType = n.data?.kind === 'class' ? 'class' : n.nodeType || 'function';
+      const rawType = n.data?.nodeType || n.nodeType || 'function';
+      const nodeType = rawType === 'folder' ? 'folder' : rawType === 'file' ? 'file' : 'function';
       const tier = n.tier !== undefined ? n.tier : (nodeType === 'folder' ? 0 : nodeType === 'file' ? 1 : 2);
 
       const fallbackX = (Math.cos(idx) * (30 + idx * 8));
@@ -257,13 +258,18 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
         id: String(n.id),
         nodeType,
         tier,
+        data: {
+          ...(n.data || {}),
+          label: n.data?.label || n.name || String(n.id),
+          nodeType
+        },
         x: sanitizeCoordinate(rawX, fallbackX),
         y: sanitizeCoordinate(rawY, fallbackY),
         vx: sanitizeCoordinate(existing?.vx, 0),
         vy: sanitizeCoordinate(existing?.vy, 0),
         fx: existing?.fx ?? null,
         fy: existing?.fy ?? null,
-        spawnProgress: existing ? 1 : 0,
+        spawnProgress: existing ? (existing.spawnProgress ?? 1) : 0,
         isSpawned: !!existing
       };
     });
@@ -277,7 +283,8 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
       .filter(e => {
         const srcId = typeof e.source === 'object' ? String(e.source.id) : String(e.source);
         const tgtId = typeof e.target === 'object' ? String(e.target.id) : String(e.target);
-        const edgeKey = `${srcId}->${tgtId}`;
+        const edgeType = e.type || 'hierarchy';
+        const edgeKey = `${edgeType}:${srcId}->${tgtId}`;
         if (srcId && tgtId && srcId !== tgtId && validNodeIdSet.has(srcId) && validNodeIdSet.has(tgtId) && !seenEdgeKeys.has(edgeKey)) {
           seenEdgeKeys.add(edgeKey);
           return true;
@@ -285,7 +292,7 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
         return false;
       })
       .map(e => ({
-        id: e.id || `edge-${e.source}-${e.target}`,
+        id: e.id || `edge-${e.source}-${e.target}-${e.type || 'hierarchy'}`,
         source: typeof e.source === 'object' ? String(e.source.id) : String(e.source),
         target: typeof e.target === 'object' ? String(e.target.id) : String(e.target),
         type: e.type || 'hierarchy'
@@ -347,8 +354,8 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
         const srcType = src?.nodeType || src?.data?.nodeType;
         const tgtType = tgt?.nodeType || tgt?.data?.nodeType;
 
-        const srcBaseR = srcType === 'folder' ? 44 : srcType === 'file' ? 26 : 14;
-        const tgtBaseR = tgtType === 'folder' ? 44 : tgtType === 'file' ? 26 : 14;
+        const srcBaseR = srcType === 'folder' ? 36 : srcType === 'file' ? 18 : 10;
+        const tgtBaseR = tgtType === 'folder' ? 36 : tgtType === 'file' ? 18 : 10;
         const srcExtraR = Math.max(0, (src?.worldRadius || srcBaseR) - srcBaseR);
         const tgtExtraR = Math.max(0, (tgt?.worldRadius || tgtBaseR) - tgtBaseR);
         const repulse = src?.repulseStrength ?? 1.5;
@@ -440,7 +447,11 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
       }
     });
 
-    simulation.alphaTarget(physicsSettingsRef.current.restingAlphaVal ?? 0.018).restart();
+    if (physicsEnabled !== false) {
+      simulation.alphaTarget(physicsSettingsRef.current.restingAlphaVal ?? 0.018).restart();
+    } else {
+      simulation.stop();
+    }
     simulationRef.current = simulation;
 
     // 7. Ordered BFS Emission
@@ -474,7 +485,7 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
       }
     });
 
-    // 8. Emitter
+    // 8. High-Speed Sequential Emitter
     const totalToSpawn = spawnQueue.length;
     const delayPerNodeMs = Math.max(8, Math.min(120, Math.round(8000 / (Math.max(1, totalToSpawn) * safeAnimSpeed))));
 
@@ -553,6 +564,16 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
     };
   }, [isGraphLoaded, nodeTopologyKey, edgeTopologyKey]);
 
+  // Dynamically pause/resume simulation when physicsEnabled changes
+  useEffect(() => {
+    if (!simulationRef.current) return;
+    if (physicsEnabled === false) {
+      simulationRef.current.stop();
+    } else {
+      simulationRef.current.alpha(0.25).restart();
+    }
+  }, [physicsEnabled]);
+
   // Drag handlers
   const onDragStart = useCallback((nodeId, x, y) => {
     draggedNodeRef.current = nodeId;
@@ -608,8 +629,8 @@ export function usePhysicsEngine(nodes = [], edges = [], isGraphLoaded = true, p
           const srcType = src?.nodeType || src?.data?.nodeType;
           const tgtType = tgt?.nodeType || tgt?.data?.nodeType;
 
-          const srcBaseR = srcType === 'folder' ? 44 : srcType === 'file' ? 26 : 14;
-          const tgtBaseR = tgtType === 'folder' ? 44 : tgtType === 'file' ? 26 : 14;
+          const srcBaseR = srcType === 'folder' ? 36 : srcType === 'file' ? 18 : 10;
+          const tgtBaseR = tgtType === 'folder' ? 36 : tgtType === 'file' ? 18 : 10;
           const srcExtraR = Math.max(0, (src?.worldRadius || srcBaseR) - srcBaseR);
           const tgtExtraR = Math.max(0, (tgt?.worldRadius || tgtBaseR) - tgtBaseR);
           const repulse = src?.repulseStrength ?? 1.5;

@@ -12,9 +12,10 @@ export class SpatialMapPanel {
   private readonly _extensionUri: vscode.Uri;
   private _disposables: vscode.Disposable[] = [];
   private _currentGraph: SpatialGraphPayload | null = null;
+  private _scanVersion = 0;
+  private _saveDebounceTimer: NodeJS.Timeout | null = null;
 
   public static createOrShow(extensionUri: vscode.Uri) {
-    // If we already have a panel, reveal it in its existing column
     if (SpatialMapPanel.currentPanel) {
       SpatialMapPanel.currentPanel._panel.reveal(
         SpatialMapPanel.currentPanel._panel.viewColumn || vscode.ViewColumn.Beside
@@ -22,18 +23,17 @@ export class SpatialMapPanel {
       return;
     }
 
-    // Determine target column: beside active text editor or Column One
     const targetColumn = vscode.window.activeTextEditor
       ? vscode.ViewColumn.Beside
       : vscode.ViewColumn.One;
 
     const panel = vscode.window.createWebviewPanel(
       SpatialMapPanel.viewType,
-      'Neuron Spatial Map',
+      'Spatial Map',
       targetColumn,
       {
         enableScripts: true,
-        retainContextWhenHidden: true, // Prevents canvas reset on tab switch
+        retainContextWhenHidden: true,
         localResourceRoots: [
           vscode.Uri.joinPath(extensionUri, 'dist', 'webview')
         ]
@@ -45,6 +45,7 @@ export class SpatialMapPanel {
   }
 
   public static revive(panel: vscode.WebviewPanel, extensionUri: vscode.Uri) {
+    panel.title = 'Spatial Map';
     panel.iconPath = vscode.Uri.joinPath(extensionUri, 'icon.png');
     panel.webview.options = {
       enableScripts: true,
@@ -59,17 +60,30 @@ export class SpatialMapPanel {
     this._panel = panel;
     this._extensionUri = extensionUri;
 
-    // Set HTML content
     this._updateHtml();
 
-    // Listen for when panel is disposed
     this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
 
-    // Handle incoming messages from the Webview
+    this._panel.onDidChangeViewState(
+      (e) => {
+        if (e.webviewPanel.visible) {
+          this._panel.webview.postMessage({ type: 'PANEL_VISIBLE' });
+        }
+      },
+      null,
+      this._disposables
+    );
+
     this._panel.webview.onDidReceiveMessage(
       async (message) => {
         switch (message.command) {
           case 'READY': {
+            if (vscode.window.activeTextEditor?.document) {
+              this._panel.webview.postMessage({
+                type: 'ACTIVE_FILE_CHANGED',
+                filePath: vscode.window.activeTextEditor.document.uri.fsPath.replace(/\\/g, '/')
+              });
+            }
             await this.scanAndSendGraph();
             break;
           }
@@ -94,19 +108,24 @@ export class SpatialMapPanel {
       this._disposables
     );
 
-    // Watch for file save events in the workspace to update the graph incrementally
+    // Debounced file-save watcher prevents redundant back-to-back scans
     vscode.workspace.onDidSaveTextDocument(
-      async (doc) => {
-        // Quick incremental graph refresh when files are saved
-        if (!doc.uri.fsPath.includes('node_modules')) {
-          await this.scanAndSendGraph();
+      (doc) => {
+        if (doc.uri.fsPath.includes('node_modules') || doc.uri.fsPath.includes('.git')) {
+          return;
         }
+        if (this._saveDebounceTimer) {
+          clearTimeout(this._saveDebounceTimer);
+        }
+        this._saveDebounceTimer = setTimeout(() => {
+          this._saveDebounceTimer = null;
+          this.scanAndSendGraph();
+        }, 350);
       },
       null,
       this._disposables
     );
 
-    // Track active file changes in VS Code and notify webview
     vscode.window.onDidChangeActiveTextEditor(
       (editor) => {
         if (editor && editor.document) {
@@ -122,9 +141,25 @@ export class SpatialMapPanel {
     );
   }
 
+  private postScanStatus(active: boolean, progress: number, detail: string) {
+    try {
+      this._panel.webview.postMessage({
+        type: 'SCAN_STATUS',
+        active,
+        progress,
+        detail
+      });
+    } catch {
+      // ignore if panel already disposed
+    }
+  }
+
   public async scanAndSendGraph() {
+    const myScanVersion = ++this._scanVersion;
     const folders = vscode.workspace.workspaceFolders;
+
     if (!folders || folders.length === 0) {
+      this.postScanStatus(false, 100, '');
       this._panel.webview.postMessage({
         type: 'GRAPH_DATA',
         data: {
@@ -137,24 +172,46 @@ export class SpatialMapPanel {
     }
 
     const rootPath = folders[0].uri.fsPath;
-    try {
-      const scanResult = await AstScanner.scanWorkspace(rootPath);
-      const graphPayload = TopologyBuilder.buildGraph(scanResult);
-      this._currentGraph = graphPayload;
 
-      // Send to webview
+    try {
+      this.postScanStatus(true, 6, 'Discovering workspace files...');
+
+      const scanResult = await AstScanner.scanWorkspace(rootPath, (info) => {
+        if (myScanVersion !== this._scanVersion) return;
+        let pct = 10;
+        if (info.phase === 'discovering') {
+          pct = 12;
+        } else if (info.phase === 'parsing') {
+          const ratio = info.total > 0 ? info.current / info.total : 1;
+          pct = Math.round(15 + ratio * 65); // 15% -> 80%
+        }
+        this.postScanStatus(true, pct, info.detail);
+      });
+
+      if (myScanVersion !== this._scanVersion) return;
+
+      this.postScanStatus(true, 85, 'Computing topology & clusters...');
+      await new Promise((r) => setTimeout(r, 0));
+      if (myScanVersion !== this._scanVersion) return;
+
+      const graphPayload = TopologyBuilder.buildGraph(scanResult);
+      if (myScanVersion !== this._scanVersion) return;
+
+      this._currentGraph = graphPayload;
+      this.postScanStatus(true, 92, 'Initializing spatial simulation...');
+
       this._panel.webview.postMessage({
         type: 'GRAPH_DATA',
         data: graphPayload
       });
     } catch (err: any) {
+      this.postScanStatus(false, 100, '');
       vscode.window.showErrorMessage(`Neuron Spatial Map error: ${err.message || err}`);
     }
   }
 
   private async openSymbolInEditor(filePath: string, line: number, col: number) {
     if (!filePath || !fs.existsSync(filePath)) {
-      // Try resolving relative to workspace
       const folders = vscode.workspace.workspaceFolders;
       if (folders && folders.length > 0) {
         const candidate = path.join(folders[0].uri.fsPath, filePath);
@@ -175,7 +232,6 @@ export class SpatialMapPanel {
       const pos = new vscode.Position(targetLine, targetCol);
       const range = new vscode.Range(pos, pos);
 
-      // Open in ViewColumn.One (the main code editor column beside the spatial map)
       await vscode.window.showTextDocument(doc, {
         viewColumn: vscode.ViewColumn.One,
         preserveFocus: false,
@@ -189,24 +245,23 @@ export class SpatialMapPanel {
   private _updateHtml() {
     const webview = this._panel.webview;
     const webviewDist = vscode.Uri.joinPath(this._extensionUri, 'dist', 'webview');
+    const baseUri = webview.asWebviewUri(webviewDist);
 
-    // Get URIs for bundled webview assets
     const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(webviewDist, 'assets', 'index.js'));
     const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(webviewDist, 'assets', 'index.css'));
-
-    // HTML Content Security Policy
     const cspSource = webview.cspSource;
 
     this._panel.webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <base href="${baseUri}/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline'; script-src ${cspSource} 'unsafe-inline' 'unsafe-eval'; worker-src ${cspSource} blob:; img-src ${cspSource} data: blob:; font-src ${cspSource}; connect-src ${cspSource} ws: http: https:;">
-  <title>Neuron Spatial Map</title>
+  <title>Spatial Map</title>
   <link rel="stylesheet" href="${styleUri}">
 </head>
-<body style="margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background-color: #0d0e11; color: #cbd5e1;">
+<body style="margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background-color: #121314; color: #cbd5e1;">
   <div id="root" style="width: 100%; height: 100%;"></div>
   <script type="module" src="${scriptUri}"></script>
 </body>
@@ -214,6 +269,11 @@ export class SpatialMapPanel {
   }
 
   public dispose() {
+    if (this._saveDebounceTimer) {
+      clearTimeout(this._saveDebounceTimer);
+      this._saveDebounceTimer = null;
+    }
+    this._scanVersion++;
     SpatialMapPanel.currentPanel = undefined;
     this._panel.dispose();
 

@@ -1,34 +1,41 @@
 // vscode-extension/webview/canvas/PixiSpatialCanvas.jsx
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as PIXI from 'pixi.js';
 import { Viewport } from 'pixi-viewport';
 import SpatialMinimap from '../components/SpatialMinimap';
 
 export const THEME = {
+  background: 0x121314,
   nodes: {
     folder: '#e4ef61',
     file: '#3b82f6',
     function: '#8b5cf6',
-    class: '#ec4899',
-    superNode: '#06b6d4'
+    highRisk: '#ef4444',
+    mediumRisk: '#f59e0b'
   },
   sizes: {
-    folder: 44,
-    file: 26,
-    function: 14
+    folder: 36,
+    file: 18,
+    function: 10
   },
   edges: {
     hierarchy: '#6d6d6d',
     call: '#9f00ad',
+    hierarchyGlow: '#60a5fa',
+    callGlow: '#ff0000',
+    import: '#38bdf8',
+    importGlow: '#67e8f9',
     network_bridge: '#00f0ff',
-    import: '#3b82f6'
+    opacityNormal: 0.45,
+    opacityDimmed: 0.04,
+    widthHierarchy: 1.0
   },
   nebula: {
     blurRadius: 35,
     padding: 80,
     strokeWidth: 80,
     fillOpacity: 0.08,
-    strokeOpacity: 0.2,
+    strokeOpacity: 0.22,
     colors: [
       { fill: '#3b82f6', stroke: '#3b82f6' },
       { fill: '#a855f7', stroke: '#a855f7' },
@@ -50,15 +57,15 @@ const hexToNumber = (hex) => {
 
 const hashString01 = (str) => {
   if (!str) return 0.5;
-  let h = 0;
+  let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
-    h = ((h << 5) - h) + str.charCodeAt(i);
-    h |= 0;
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  return (Math.abs(h) % 1000) / 1000;
+  return ((h >>> 0) % 10000) / 10000;
 };
 
-// Andrew's Monotone Chain 2D Convex Hull for Dynamic Cluster Nebulas
+// Andrew's Monotone Chain 2D Convex Hull for Dynamic ML Cluster Nebulas
 const polygonHull = (points) => {
   if (!points || points.length < 3) return null;
   const sorted = points.slice().sort((a, b) => a[0] === b[0] ? a[1] - b[1] : a[0] - b[0]);
@@ -85,113 +92,221 @@ const polygonHull = (points) => {
   return hull.length >= 3 ? hull : null;
 };
 
-// Elastic bounce pop easing function for celestial emergence
+// Elastic bounce pop easing for celestial emergence
 const easeOutBack = (x) => {
   const c1 = 1.70158;
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 };
 
+// Quintic Ease-In-Out for cinematic camera flight
+const easeInOutQuintic = (t) => {
+  return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+};
+
 const CIRCLE_TEX_RADIUS = 256;
 
 export default function PixiSpatialCanvas({
   simDataRef,
+  activeRay,
+  warpTargetNodeId,
   onDragStart,
   onDragMove,
   onDragEnd,
   onNodeClick,
+  onNodeDoubleClick,
+  onNodeHover,
   activeFilePath,
   selectedNodeId,
   searchQuery,
-  settings,
-  stats
+  settings
 }) {
   const containerRef = useRef(null);
-  const pixiAppRef = useRef(null);
+  const appRef = useRef(null);
   const viewportRef = useRef(null);
-  const layersRef = useRef({});
-  const spriteMapRef = useRef(new Map());
-  const circleTextureRef = useRef(null);
-  const animFrameRef = useRef(null);
+  const cameraWarpRef = useRef(null);
   const [hoveredNode, setHoveredNode] = useState(null);
+  const [contextEpoch, setContextEpoch] = useState(0);
 
-  // Live Configurable Settings
-  const lineScale = Math.max(0.1, Number(settings?.spatialLineScale ?? 2.5));
-  const nodeScale = Math.max(0.1, Number(settings?.spatialNodeScale ?? 1.0));
-  const textScale = Math.max(0.1, Number(settings?.spatialTextScale ?? 1.0));
-  const folderZoom = Math.max(0.01, Number(settings?.spatialFolderLabelZoom ?? 0.05));
-  const fileZoom = Math.max(0.01, Number(settings?.spatialFileLabelZoom ?? 0.25));
-  const funcZoom = Math.max(0.01, Number(settings?.spatialFuncLabelZoom ?? 1.2));
-  const lod1 = Math.max(0.01, Number(settings?.spatialLod1Zoom ?? 0.35));
-  const lod2 = Math.max(0.005, Number(settings?.spatialLod2Zoom ?? 0.07));
-  const lod3 = Math.max(0.001, Number(settings?.spatialLod3Zoom ?? 0.03));
-  const lod4 = Math.max(0.0005, Number(settings?.spatialLod4Zoom ?? 0.001));
-  const showMinimap = settings?.spatialMinimap ?? true;
+  // Unified mutable state bridge (Zero React re-mount / ticker restarts on hover, slider, or drag)
+  const stateRef = useRef({
+    activeRay,
+    warpTargetNodeId,
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+    onNodeClick,
+    onNodeDoubleClick,
+    onNodeHover,
+    activeFilePath,
+    selectedNodeId,
+    searchQuery,
+    settings
+  });
 
-  // Initialize Pixi Application, Textures, and Viewport
   useEffect(() => {
+    stateRef.current = {
+      activeRay,
+      warpTargetNodeId,
+      onDragStart,
+      onDragMove,
+      onDragEnd,
+      onNodeClick,
+      onNodeDoubleClick,
+      onNodeHover,
+      activeFilePath,
+      selectedNodeId,
+      searchQuery,
+      settings
+    };
+  }, [
+    activeRay,
+    warpTargetNodeId,
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+    onNodeClick,
+    onNodeDoubleClick,
+    onNodeHover,
+    activeFilePath,
+    selectedNodeId,
+    searchQuery,
+    settings
+  ]);
+
+  useEffect(() => {
+    if (!containerRef.current || !simDataRef?.current) return;
+
     let isMounted = true;
-    const container = containerRef.current;
-    if (!container) return;
+    let viewport = null;
+    const spriteMap = new Map();
+    let cleanupCanvasListeners = null;
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const initPixi = async () => {
+      const container = containerRef.current;
+      if (!container) return;
 
-    const app = new PIXI.Application();
+      const initW = Math.max(1, Math.floor(container.clientWidth || window.innerWidth || 800));
+      const initH = Math.max(1, Math.floor(container.clientHeight || window.innerHeight || 600));
 
-    app.init({
-      width,
-      height,
-      backgroundColor: 0x0c0d0f,
-      antialias: true,
-      resolution: window.devicePixelRatio || 1,
-      autoDensity: true,
-      powerPreference: 'high-performance'
-    }).then(() => {
-      if (!isMounted) {
-        app.destroy(true, { children: true });
+      const initOptions = {
+        width: initW,
+        height: initH,
+        backgroundColor: THEME.background,
+        resolution: window.devicePixelRatio || 1,
+        autoDensity: true,
+        antialias: false
+      };
+
+      let app = new PIXI.Application();
+      try {
+        await app.init({ ...initOptions, preference: 'webgpu' });
+      } catch {
+        try {
+          app.destroy(true, { children: true });
+        } catch {}
+        app = new PIXI.Application();
+        await app.init({ ...initOptions, preference: 'webgl' });
+      }
+
+      if (!isMounted || !containerRef.current) {
+        try {
+          app.destroy(true, { children: true });
+        } catch {}
         return;
       }
 
-      container.appendChild(app.canvas);
-      pixiAppRef.current = app;
+      // Clear any leftover canvas element inside container before appending
+      while (containerRef.current.firstChild) {
+        containerRef.current.removeChild(containerRef.current.firstChild);
+      }
 
-      // Generate pristine, ultra-crisp circle texture (no stroke, pure white fill)
-      const circleGfx = new PIXI.Graphics().circle(0, 0, CIRCLE_TEX_RADIUS).fill(0xffffff);
-      circleTextureRef.current = app.renderer.generateTexture(circleGfx);
+      app.canvas.style.display = 'block';
+      app.canvas.style.touchAction = 'none';
+      containerRef.current.appendChild(app.canvas);
+      appRef.current = app;
 
-      // Create Viewport
-      const viewport = new Viewport({
-        screenWidth: width,
-        screenHeight: height,
-        worldWidth: 10000,
-        worldHeight: 10000,
+      // Guard against Electron webview context loss leaving a permanent black screen
+      const handleContextLost = (e) => {
+        e.preventDefault();
+      };
+      const handleContextRestored = () => {
+        setContextEpoch((prev) => prev + 1);
+      };
+      app.canvas.addEventListener('webglcontextlost', handleContextLost);
+      app.canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
+      app.stage.eventMode = 'static';
+      app.stage.hitArea = app.screen;
+
+      const curW = Math.max(1, Math.floor(containerRef.current.clientWidth || initW));
+      const curH = Math.max(1, Math.floor(containerRef.current.clientHeight || initH));
+      if (curW !== initW || curH !== initH) {
+        app.renderer.resize(curW, curH);
+        app.stage.hitArea = app.screen;
+      }
+
+      // 1. INFINITE CAMERA VIEWPORT
+      viewport = new Viewport({
+        screenWidth: app.screen.width,
+        screenHeight: app.screen.height,
+        worldWidth: 300000,
+        worldHeight: 300000,
         events: app.renderer.events
       });
-
-      app.stage.addChild(viewport);
+      viewport.eventMode = 'static';
       viewportRef.current = viewport;
 
-      viewport
-        .drag({ wheel: false })
-        .pinch()
-        .wheel()
-        .decelerate({ friction: 0.88 })
-        .clampZoom({ minScale: 0.0005, maxScale: 8.0 });
+      let hoveredNodeIdInternal = null;
 
-      viewport.moveCenter(0, 0);
-      viewport.setZoom(0.85);
+      const clearActiveHover = () => {
+        if (hoveredNodeIdInternal) {
+          hoveredNodeIdInternal = null;
+          setHoveredNode(null);
+          stateRef.current.onNodeHover?.(false, null);
+        }
+      };
 
-      viewport.on('pointertap', (e) => {
-        if (e.target === viewport) {
-          onNodeClick?.(null);
+      viewport.drag({ mouseButtons: 'left' }).pinch().wheel().decelerate();
+      viewport.on('pointerdown', (e) => {
+        if (e.button === 0 && e.target === viewport) {
+          clearActiveHover();
+          stateRef.current.onNodeClick?.(null);
+        }
+      });
+      viewport.on('zoomed', clearActiveHover);
+      viewport.on('wheel', clearActiveHover);
+      viewport.on('pinch-start', clearActiveHover);
+      viewport.on('drag-start', clearActiveHover);
+
+      app.stage.on('pointermove', (e) => {
+        if (e.target === app.stage || e.target === viewport) {
+          clearActiveHover();
         }
       });
 
-      // Create Container Layers in Depth-Optimized Pipeline
+      const handleCanvasPointerLeave = () => {
+        clearActiveHover();
+      };
+      app.canvas.addEventListener('pointerleave', handleCanvasPointerLeave);
+      app.canvas.addEventListener('mouseleave', handleCanvasPointerLeave);
+
+      cleanupCanvasListeners = () => {
+        app.canvas?.removeEventListener('pointerleave', handleCanvasPointerLeave);
+        app.canvas?.removeEventListener('mouseleave', handleCanvasPointerLeave);
+        app.canvas?.removeEventListener('webglcontextlost', handleContextLost);
+        app.canvas?.removeEventListener('webglcontextrestored', handleContextRestored);
+      };
+
+      viewport.moveCenter(0, 0);
+      viewport.setZoom(0.45);
+      viewport.update(0);
+      app.stage.addChild(viewport);
+
+      // 2. LAYER PIPELINE (Exact Depth Z-Ordering of Original IDE)
       const nebulaLayer = new PIXI.Graphics();
       const edgeLayer = new PIXI.Graphics();
-      const photonLayer = new PIXI.Graphics();
+      const bridgePhotonLayer = new PIXI.Graphics();
       const overlayLayer = new PIXI.Graphics();
       const nodeLayer = new PIXI.Container();
       const labelLayer = new PIXI.Container();
@@ -202,838 +317,1279 @@ export default function PixiSpatialCanvas({
 
       viewport.addChild(nebulaLayer);
       viewport.addChild(edgeLayer);
-      viewport.addChild(photonLayer);
+      viewport.addChild(bridgePhotonLayer);
       viewport.addChild(overlayLayer);
       viewport.addChild(nodeLayer);
       viewport.addChild(labelLayer);
 
-      layersRef.current = {
-        nebulaLayer,
-        edgeLayer,
-        photonLayer,
-        overlayLayer,
-        nodeLayer,
-        labelLayer
+      // High-resolution circle texture (radius 256)
+      const circleGfx = new PIXI.Graphics().circle(0, 0, CIRCLE_TEX_RADIUS).fill(0xffffff);
+      const circleTexture = app.renderer.generateTexture(circleGfx);
+
+      let globalDraggingNodeId = null;
+      let dragOriginScreen = { x: 0, y: 0 };
+      let lastWarpProcessedId = null;
+
+      // Exact Hierarchical Topology Cache
+      let hierarchyCache = {
+        signature: '',
+        parentMap: new Map(),
+        nodeMetaMap: new Map(),
+        topDownOrder: [],
+        bottomUpOrder: [],
+        primaryRootId: null
       };
-    });
 
-    const handleResize = () => {
-      if (!pixiAppRef.current || !containerRef.current) return;
-      const w = containerRef.current.clientWidth;
-      const h = containerRef.current.clientHeight;
-      if (w > 0 && h > 0) {
-        pixiAppRef.current.renderer.resize(w, h);
-        viewportRef.current?.resize(w, h);
-      }
-    };
+      const rebuildHierarchyTopology = (nodes, edges) => {
+        const nodeById = new Map();
+        nodes.forEach(n => nodeById.set(n.id, n));
 
-    window.addEventListener('resize', handleResize);
+        const parentMap = new Map();
 
-    const handleCenterCamera = () => {
-      if (!viewportRef.current || !simDataRef.current?.nodes?.length) return;
-      const nodes = simDataRef.current.nodes;
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      nodes.forEach(n => {
-        if (typeof n.x === 'number') {
-          minX = Math.min(minX, n.x);
-          maxX = Math.max(maxX, n.x);
-          minY = Math.min(minY, n.y);
-          maxY = Math.max(maxY, n.y);
+        // 1. Direct hierarchy edges from AST/Filesystem graph
+        edges.forEach(e => {
+          if (e.type !== 'hierarchy') return;
+          const srcId = typeof e.source === 'object' ? e.source.id : e.source;
+          const tgtId = typeof e.target === 'object' ? e.target.id : e.target;
+          if (srcId && tgtId && srcId !== tgtId && nodeById.has(srcId) && nodeById.has(tgtId)) {
+            parentMap.set(tgtId, srcId);
+          }
+        });
+
+        // 2. Fallback path-based parent resolution
+        nodes.forEach(n => {
+          if (parentMap.has(n.id)) return;
+          const nType = n.data?.nodeType || n.nodeType;
+
+          if (nType === 'function') {
+            const fileCandidate = n.data?.filePath ? `file::${n.data.filePath}` : null;
+            if (fileCandidate && nodeById.has(fileCandidate) && fileCandidate !== n.id) {
+              parentMap.set(n.id, fileCandidate);
+            }
+          } else if (nType === 'folder') {
+            const rawFolder = n.id.startsWith('folder::') ? n.id.slice(8) : n.id;
+            const cleanFolder = rawFolder.replace(/\\/g, '/');
+            let slashIdx = cleanFolder.lastIndexOf('/');
+            while (slashIdx > 0) {
+              const sub = cleanFolder.substring(0, slashIdx);
+              const parentFolderCandidate = nodeById.has(sub) ? sub : `folder::${sub}`;
+              if (nodeById.has(parentFolderCandidate) && parentFolderCandidate !== n.id) {
+                parentMap.set(n.id, parentFolderCandidate);
+                break;
+              }
+              slashIdx = cleanFolder.lastIndexOf('/', slashIdx - 1);
+            }
+          }
+        });
+
+        // 3. Identify top-level roots and select primary workspace hub
+        const childCountMap = new Map();
+        parentMap.forEach((pId) => {
+          childCountMap.set(pId, (childCountMap.get(pId) || 0) + 1);
+        });
+
+        const topFolders = nodes.filter(n => (n.data?.nodeType || n.nodeType) === 'folder' && !parentMap.has(n.id));
+        let primaryRootId = null;
+
+        if (topFolders.length > 0) {
+          topFolders.sort((a, b) => (childCountMap.get(b.id) || 0) - (childCountMap.get(a.id) || 0));
+          primaryRootId = topFolders[0].id;
+        } else {
+          const topFiles = nodes.filter(n => (n.data?.nodeType || n.nodeType) === 'file' && !parentMap.has(n.id));
+          if (topFiles.length > 0) {
+            topFiles.sort((a, b) => (childCountMap.get(b.id) || 0) - (childCountMap.get(a.id) || 0));
+            primaryRootId = topFiles[0].id;
+          } else if (nodes.length > 0) {
+            primaryRootId = nodes[0].id;
+          }
+        }
+
+        // 4. Compute natural folder depths
+        const folderDepthMap = new Map();
+        let maxFolderDepth = 1;
+
+        nodes.forEach(n => {
+          if ((n.data?.nodeType || n.nodeType) !== 'folder') return;
+          let d = 0;
+          let curr = n.id;
+          const seen = new Set([curr]);
+          while (parentMap.has(curr)) {
+            const next = parentMap.get(curr);
+            if (seen.has(next)) {
+              parentMap.delete(curr);
+              break;
+            }
+            seen.add(next);
+            d++;
+            curr = next;
+          }
+          folderDepthMap.set(n.id, d);
+          if (d > maxFolderDepth) maxFolderDepth = d;
+        });
+
+        // 5. Connect root-level files and secondary folders to primaryRootId for macro coalescence
+        const rootLevelFileSet = new Set();
+        if (primaryRootId) {
+          nodes.forEach(n => {
+            if (n.id === primaryRootId || parentMap.has(n.id)) return;
+            const nType = n.data?.nodeType || n.nodeType;
+            if (nType === 'file') {
+              parentMap.set(n.id, primaryRootId);
+              rootLevelFileSet.add(n.id);
+            } else {
+              parentMap.set(n.id, primaryRootId);
+            }
+          });
+        }
+
+        // 6. Build cycle-free children adjacency and top-down / bottom-up topological ordering
+        const childrenListMap = new Map();
+        parentMap.forEach((pId, cId) => {
+          if (!childrenListMap.has(pId)) childrenListMap.set(pId, []);
+          childrenListMap.get(pId).push(cId);
+        });
+
+        const topDownOrder = [];
+        const visited = new Set();
+        const queue = [];
+
+        if (primaryRootId && nodeById.has(primaryRootId)) {
+          queue.push(primaryRootId);
+          visited.add(primaryRootId);
+        }
+        nodes.forEach(n => {
+          if (!parentMap.has(n.id) && !visited.has(n.id)) {
+            queue.push(n.id);
+            visited.add(n.id);
+          }
+        });
+
+        let qIdx = 0;
+        while (qIdx < queue.length) {
+          const currId = queue[qIdx++];
+          topDownOrder.push(currId);
+          const kids = childrenListMap.get(currId) || [];
+          for (let i = 0; i < kids.length; i++) {
+            const kId = kids[i];
+            if (!visited.has(kId)) {
+              visited.add(kId);
+              queue.push(kId);
+            }
+          }
+        }
+
+        nodes.forEach(n => {
+          if (!visited.has(n.id)) {
+            visited.add(n.id);
+            topDownOrder.push(n.id);
+          }
+        });
+
+        const bottomUpOrder = [...topDownOrder].reverse();
+
+        // 7. Store per-node structural metadata
+        const nodeMetaMap = new Map();
+        nodes.forEach(n => {
+          if (n.id === primaryRootId || !parentMap.has(n.id)) {
+            nodeMetaMap.set(n.id, { role: 'primaryRoot', stagger: 0, depthOffset: 0 });
+            return;
+          }
+
+          const nType = n.data?.nodeType || n.nodeType;
+          const h = hashString01(n.id);
+          const stagger = (h - 0.5) * 0.035;
+
+          if (nType === 'function') {
+            nodeMetaMap.set(n.id, { role: 'function', stagger, depthOffset: 0 });
+          } else if (nType === 'file') {
+            if (rootLevelFileSet.has(n.id) && topFolders.length > 0) {
+              nodeMetaMap.set(n.id, { role: 'rootFile', stagger, depthOffset: 0 });
+            } else {
+              nodeMetaMap.set(n.id, { role: 'file', stagger, depthOffset: 0 });
+            }
+          } else if (nType === 'folder') {
+            const d = folderDepthMap.get(n.id) ?? 0;
+            if (d >= 1) {
+              const depthOffset = maxFolderDepth > 1 ? ((d - 1) / (maxFolderDepth - 1)) * 0.22 : 0;
+              nodeMetaMap.set(n.id, { role: 'subfolder', stagger, depthOffset });
+            } else {
+              nodeMetaMap.set(n.id, { role: 'topFolder', stagger, depthOffset: 0 });
+            }
+          }
+        });
+
+        hierarchyCache = {
+          signature: `${nodes.length}:${edges.length}:${primaryRootId || ''}`,
+          parentMap,
+          nodeMetaMap,
+          topDownOrder,
+          bottomUpOrder,
+          primaryRootId
+        };
+      };
+
+      const createNodeSprite = (node) => {
+        const nType = node.data?.nodeType || node.nodeType || 'function';
+        const isFolder = nType === 'folder';
+        const isFile = nType === 'file';
+
+        const baseSize = isFolder
+          ? THEME.sizes.folder
+          : isFile
+            ? THEME.sizes.file
+            : THEME.sizes.function;
+
+        const targetScale = baseSize / CIRCLE_TEX_RADIUS;
+
+        let color = hexToNumber(THEME.nodes.function);
+        if (isFolder) color = hexToNumber(THEME.nodes.folder);
+        if (isFile) color = hexToNumber(THEME.nodes.file);
+
+        if (node.data?.risk === 'high') color = hexToNumber(THEME.nodes.highRisk);
+        else if (node.data?.risk === 'medium') color = hexToNumber(THEME.nodes.mediumRisk);
+
+        const sprite = new PIXI.Sprite(circleTexture);
+        sprite.anchor.set(0.5);
+        sprite.scale.set(node.spawnProgress > 0 ? targetScale : 0);
+        sprite.tint = color;
+        sprite.visible = false;
+        sprite.eventMode = 'static';
+        sprite.cursor = 'pointer';
+
+        let lastClickTime = 0;
+
+        sprite.on('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+
+          const now = Date.now();
+          if (now - lastClickTime < 450 && !isFolder) {
+            stateRef.current.onNodeDoubleClick?.(node);
+            lastClickTime = 0;
+          } else {
+            lastClickTime = now;
+          }
+
+          globalDraggingNodeId = node.id;
+          dragOriginScreen = { x: e.global.x, y: e.global.y };
+          if (viewport.plugins) {
+            viewport.plugins.pause('drag');
+          }
+          viewport.pause = true;
+
+          const pos = viewport.toWorld(e.global);
+          stateRef.current.onDragStart?.(node.id, pos.x, pos.y);
+          hoveredNodeIdInternal = node.id;
+          stateRef.current.onNodeHover?.(true, node.id);
+        });
+
+        sprite.on('globalpointermove', (e) => {
+          if (globalDraggingNodeId === node.id) {
+            const pos = viewport.toWorld(e.global);
+            stateRef.current.onDragMove?.(node.id, pos.x, pos.y);
+          }
+        });
+
+        const stopDrag = (e) => {
+          if (globalDraggingNodeId === node.id) {
+            const draggedId = node.id;
+            globalDraggingNodeId = null;
+            if (viewport.plugins) {
+              viewport.plugins.resume('drag');
+            }
+            viewport.pause = false;
+
+            stateRef.current.onDragEnd?.(draggedId);
+
+            const curX = e?.global ? e.global.x : dragOriginScreen.x;
+            const curY = e?.global ? e.global.y : dragOriginScreen.y;
+            const dx = curX - dragOriginScreen.x;
+            const dy = curY - dragOriginScreen.y;
+            const distMoved = Math.sqrt(dx * dx + dy * dy);
+            if (distMoved < 8) {
+              stateRef.current.onNodeClick?.(node);
+            }
+          }
+        };
+
+        sprite.on('pointerup', stopDrag);
+        sprite.on('pointerupoutside', stopDrag);
+
+        sprite.on('pointerover', () => {
+          if (!globalDraggingNodeId) {
+            hoveredNodeIdInternal = node.id;
+            setHoveredNode(node);
+            stateRef.current.onNodeHover?.(true, node.id);
+          }
+        });
+
+        sprite.on('pointerout', () => {
+          if (globalDraggingNodeId !== node.id) {
+            if (hoveredNodeIdInternal === node.id) {
+              hoveredNodeIdInternal = null;
+              setHoveredNode(null);
+            }
+            stateRef.current.onNodeHover?.(false, null);
+          }
+        });
+
+        const label = new PIXI.Text({
+          text: node.data?.label || node.name || node.id.split('::').slice(-2).join(' · ') || 'unnamed',
+          resolution: Math.max(2, Math.min(4, (window.devicePixelRatio || 1) * 2.5)),
+          style: {
+            fontFamily: 'monospace',
+            fontSize: isFolder ? 16 : isFile ? 12.5 : 11,
+            fill: isFolder ? 0xe2e8f0 : isFile ? 0xcbd5e1 : 0x94a3b8,
+            fontWeight: isFolder ? 'bold' : isFile ? '600' : 'normal'
+          }
+        });
+        label.anchor.set(0.5, 0);
+        label.alpha = 0;
+        label.visible = false;
+        label.eventMode = 'none';
+
+        nodeLayer.addChild(sprite);
+        labelLayer.addChild(label);
+
+        const hVal = hashString01(node.id);
+        const swirlFactor = (hVal >= 0.5 ? 1 : -1) * (0.08 + (hVal % 0.06));
+        const intrinsicMass = isFolder ? 3.2 : isFile ? 2.0 : 1.0;
+        const initX = typeof node.x === 'number' && !isNaN(node.x) ? node.x : 0;
+        const initY = typeof node.y === 'number' && !isNaN(node.y) ? node.y : 0;
+
+        spriteMap.set(node.id, {
+          node,
+          sprite,
+          label,
+          baseSize,
+          targetScale,
+          color,
+          mergeProgress: 0,
+          absorbedMass: 0,
+          massSwell: 1,
+          activityPulse: 0,
+          currentScale: targetScale,
+          worldRadius: baseSize,
+          childMergeAlpha: 1,
+          spawnP: node.spawnProgress || 0,
+          isSpawned: !!node.isSpawned,
+          rx: initX,
+          ry: initY,
+          swirlFactor,
+          hVal,
+          intrinsicMass
+        });
+      };
+
+      // Initial population
+      const initialNodes = simDataRef.current.nodes || [];
+      const initialEdges = simDataRef.current.edges || [];
+      initialNodes.forEach(createNodeSprite);
+      rebuildHierarchyTopology(initialNodes, initialEdges);
+
+      let frameCount = 0;
+      const frameMassAccum = new Map();
+      const framePulseAccum = new Map();
+      const drawnConduits = new Set();
+      let cachedNebulaHulls = [];
+
+      // Safety global pointerup release if pointer is released outside webview iframe
+      const handleGlobalPointerUp = () => {
+        if (globalDraggingNodeId) {
+          const prevId = globalDraggingNodeId;
+          globalDraggingNodeId = null;
+          if (viewport?.plugins) {
+            viewport.plugins.resume('drag');
+          }
+          if (viewport) viewport.pause = false;
+          stateRef.current.onDragEnd?.(prevId);
+        }
+      };
+      window.addEventListener('pointerup', handleGlobalPointerUp);
+
+      // 3. THE 60+ FPS HARDWARE TICK LOOP
+      app.ticker.add(() => {
+        try {
+          frameCount++;
+
+          // Self-healing resize guard in case VS Code pane changed dimensions while hidden
+          if (containerRef.current) {
+            const cw = Math.floor(containerRef.current.clientWidth || 0);
+            const ch = Math.floor(containerRef.current.clientHeight || 0);
+            if (cw > 1 && ch > 1 && (app.screen.width !== cw || app.screen.height !== ch)) {
+              const prevC = viewport.center;
+              app.renderer.resize(cw, ch);
+              app.stage.hitArea = app.screen;
+              viewport.resize(cw, ch, 300000, 300000);
+              if (prevC && !isNaN(prevC.x) && !isNaN(prevC.y)) {
+                viewport.moveCenter(prevC.x, prevC.y);
+              }
+              viewport.update(0);
+            }
+          }
+
+          if (viewport.screenWidth !== app.screen.width || viewport.screenHeight !== app.screen.height) {
+            const prevC = viewport.center;
+            viewport.resize(app.screen.width, app.screen.height, 300000, 300000);
+            if (prevC && !isNaN(prevC.x) && !isNaN(prevC.y)) {
+              viewport.moveCenter(prevC.x, prevC.y);
+            }
+            viewport.update(0);
+          }
+
+          const zoom = viewport.scale.x;
+          const curSettings = stateRef.current.settings || {};
+          const currentActiveRay = stateRef.current.activeRay;
+          const targetWarpId = stateRef.current.warpTargetNodeId;
+          const currentSelectedId = stateRef.current.selectedNodeId;
+          const currentActiveFilePath = stateRef.current.activeFilePath;
+          const query = (stateRef.current.searchQuery || '').trim().toLowerCase();
+          const visibleBounds = viewport.getVisibleBounds();
+          const allowLabels = curSettings.showNodeLabels ?? true;
+
+          // Live Configurable Parameters from Settings
+          const animSpeed = Math.max(0.05, Math.min(10.0, Number(curSettings.spatialAnimationSpeed ?? 1.0)));
+          const globalNodeScale = Math.max(0.05, Number(curSettings.spatialNodeScale ?? 1.0));
+          const globalLineScale = Math.max(0.05, Number(curSettings.spatialLineScale ?? 2.5));
+          const globalTextScale = Math.max(0.05, Number(curSettings.spatialTextScale ?? 1.0));
+          const selectedLineWidth = Math.max(0.1, Number(curSettings.spatialSelectedLineWidth ?? 1.0));
+          const bridgeLineWidth = Math.max(0.1, Number(curSettings.spatialBridgeLineWidth ?? 1.0));
+          const purpleLineWidth = Math.max(0.1, Number(curSettings.spatialPurpleLineWidth ?? 1.0));
+          const folderLabelZoom = Math.max(0.005, Number(curSettings.spatialFolderLabelZoom ?? 0.05));
+          const fileLabelZoom = Math.max(0.01, Number(curSettings.spatialFileLabelZoom ?? 0.25));
+          const funcLabelZoom = Math.max(0.01, Number(curSettings.spatialFuncLabelZoom ?? 1.2));
+          const repulseStrength = Math.max(0.05, Number(curSettings.spatialMergeRepulsion ?? 1.5));
+          const transitionSpeed = Math.max(0.01, Math.min(2.0, Number(curSettings.spatialTransitionSpeed ?? 0.28)));
+          const lod1Zoom = Math.max(0.01, Number(curSettings.spatialLod1Zoom ?? 0.35));
+          const lod2Zoom = Math.max(0.005, Number(curSettings.spatialLod2Zoom ?? 0.07));
+          const lod3Zoom = Math.max(0.001, Number(curSettings.spatialLod3Zoom ?? 0.03));
+          const lod4Zoom = Math.max(0.0005, Number(curSettings.spatialLod4Zoom ?? 0.001));
+
+          const currentGraphNodes = simDataRef.current.nodes || [];
+          const currentGraphEdges = simDataRef.current.edges || [];
+
+          // A. 3D CAMERA WARP FLIGHT (Search Warp)
+          if (targetWarpId && targetWarpId !== lastWarpProcessedId) {
+            lastWarpProcessedId = targetWarpId;
+            const targetNode = currentGraphNodes.find(n => n.id === targetWarpId);
+            if (targetNode && typeof targetNode.x === 'number' && !isNaN(targetNode.x)) {
+              const currentCenter = viewport.center;
+              cameraWarpRef.current = {
+                nodeId: targetWarpId,
+                startX: currentCenter.x,
+                startY: currentCenter.y,
+                startZoom: viewport.scale.x,
+                targetX: targetNode.x,
+                targetY: targetNode.y,
+                targetZoom: 1.55,
+                progress: 0
+              };
+            }
+          }
+
+          if (cameraWarpRef.current) {
+            const warp = cameraWarpRef.current;
+            warp.progress += 0.028 * animSpeed;
+            const t = Math.min(1, warp.progress);
+            const ease = easeInOutQuintic(t);
+
+            const curX = warp.startX + (warp.targetX - warp.startX) * ease;
+            const curY = warp.startY + (warp.targetY - warp.startY) * ease;
+            const curZoom = warp.startZoom + (warp.targetZoom - warp.startZoom) * ease;
+
+            viewport.moveCenter(curX, curY);
+            viewport.setZoom(curZoom);
+
+            if (t >= 1) {
+              const finalTargetId = warp.nodeId;
+              cameraWarpRef.current = null;
+              stateRef.current.onNodeHover?.(true, finalTargetId);
+            }
+          }
+
+          // B. SPRITE ENTITY & HIERARCHY TOPOLOGY RECONCILIATION
+          if (frameCount === 1 || frameCount % 4 === 0 || spriteMap.size !== currentGraphNodes.length) {
+            const currentIdSet = new Set(currentGraphNodes.map(n => n.id));
+            let topologyDirty = false;
+
+            spriteMap.forEach((obj, id) => {
+              if (!currentIdSet.has(id)) {
+                nodeLayer.removeChild(obj.sprite);
+                labelLayer.removeChild(obj.label);
+                obj.sprite.destroy();
+                obj.label.destroy();
+                spriteMap.delete(id);
+                topologyDirty = true;
+              }
+            });
+
+            currentGraphNodes.forEach(n => {
+              const existing = spriteMap.get(n.id);
+              if (!existing) {
+                createNodeSprite(n);
+                topologyDirty = true;
+              } else {
+                existing.node = n;
+              }
+            });
+
+            const expectedSig = `${currentGraphNodes.length}:${currentGraphEdges.length}:${hierarchyCache.primaryRootId || ''}`;
+            if (topologyDirty || hierarchyCache.signature !== expectedSig) {
+              rebuildHierarchyTopology(currentGraphNodes, currentGraphEdges);
+            }
+          }
+
+          // C. PROCEDURAL HIERARCHICAL MERGING & DIVISION ENGINE
+          const { parentMap, nodeMetaMap, topDownOrder, bottomUpOrder } = hierarchyCache;
+
+          // Pass 1: Top-down LOD threshold & merge interpolation
+          frameMassAccum.clear();
+          framePulseAccum.clear();
+
+          for (let i = 0; i < topDownOrder.length; i++) {
+            const id = topDownOrder[i];
+            const obj = spriteMap.get(id);
+            if (!obj) continue;
+
+            let targetMerge = 0;
+            const meta = nodeMetaMap.get(id);
+            if (meta && meta.role !== 'primaryRoot' && globalDraggingNodeId !== id) {
+              let threshold = 0;
+              if (meta.role === 'function') {
+                threshold = lod1Zoom * (1 + meta.stagger);
+              } else if (meta.role === 'file') {
+                threshold = lod2Zoom * (1 + meta.stagger);
+              } else if (meta.role === 'subfolder' || meta.role === 'rootFile') {
+                threshold = lod3Zoom * (1 + meta.depthOffset + meta.stagger);
+              } else if (meta.role === 'topFolder') {
+                threshold = lod4Zoom * (1 + meta.stagger * 0.5);
+              }
+
+              if (threshold > 0) {
+                const hyst = Math.max(0.002, threshold * 0.035);
+                if (obj.isMerged === undefined) {
+                  obj.isMerged = zoom < threshold;
+                  obj.mergeProgress = obj.isMerged ? 1.0 : 0.0;
+                } else if (!obj.isMerged && zoom < threshold - hyst) {
+                  obj.isMerged = true;
+                } else if (obj.isMerged && zoom > threshold + hyst) {
+                  obj.isMerged = false;
+                }
+                targetMerge = obj.isMerged ? 1.0 : 0.0;
+              }
+            }
+
+            const prevM = obj.mergeProgress ?? 0;
+            const diff = targetMerge - prevM;
+            if (Math.abs(diff) > 0.0005) {
+              const animRate = Math.max(0.02, Math.min(0.25, transitionSpeed * animSpeed * 0.16));
+              const ease = Math.sin(prevM * Math.PI) * 0.8 + 0.2;
+              const step = Math.sign(diff) * Math.max(0.018 * animSpeed, animRate * ease);
+              obj.mergeProgress = Math.abs(step) >= Math.abs(diff) ? targetMerge : prevM + step;
+            } else {
+              obj.mergeProgress = targetMerge;
+            }
+
+            frameMassAccum.set(id, 0);
+            framePulseAccum.set(id, 0);
+          }
+
+          // Pass 2: Bottom-up absorbed mass, squeeze scale & celestial bounce pop
+          for (let i = 0; i < bottomUpOrder.length; i++) {
+            const id = bottomUpOrder[i];
+            const obj = spriteMap.get(id);
+            if (!obj) continue;
+
+            const node = obj.node;
+            if (node.isSpawned && (node.spawnProgress || 0) < 1) {
+              node.spawnProgress = Math.min(1, (node.spawnProgress || 0) + 0.038 * animSpeed);
+            }
+
+            const p = node.isSpawned ? Math.max(0, Math.min(1, node.spawnProgress || 0)) : 0;
+            const isSpawned = !!node.isSpawned && p > 0.01;
+            const bounceMultiplier = isSpawned ? easeOutBack(p) : 0;
+
+            const targetMass = frameMassAccum.get(id) || 0;
+            const massDiff = targetMass - obj.absorbedMass;
+            if (Math.abs(massDiff) > 0.005) {
+              obj.absorbedMass += massDiff * Math.min(0.45, transitionSpeed * 1.15 * animSpeed);
+            } else {
+              obj.absorbedMass = targetMass;
+            }
+
+            const targetPulse = framePulseAccum.get(id) || 0;
+            obj.activityPulse += (targetPulse - obj.activityPulse) * 0.26;
+
+            const m = obj.mergeProgress;
+            const pId = parentMap.get(id);
+            if (pId && frameMassAccum.has(pId)) {
+              if (m > 0.001) {
+                const transferWeight = m * m;
+                const contributedMass = transferWeight * (obj.intrinsicMass + targetMass);
+                frameMassAccum.set(pId, (frameMassAccum.get(pId) || 0) + contributedMass);
+
+                const boundaryActivity = Math.sin(Math.max(0, Math.min(1, (m - 0.25) / 0.70)) * Math.PI);
+                if (boundaryActivity > 0.05) {
+                  framePulseAccum.set(pId, Math.max(framePulseAccum.get(pId) || 0, boundaryActivity));
+                }
+              } else if (targetMass > 0.01) {
+                frameMassAccum.set(pId, (frameMassAccum.get(pId) || 0) + targetMass * 0.35);
+              }
+            }
+
+            const massSwell = 1.0 + Math.min(3.6, Math.pow(Math.max(0, obj.absorbedMass), 0.52) * 0.42);
+            const pulseSwell = 1.0 + (obj.activityPulse * 0.12);
+
+            let childMergeScale = 1.0;
+            let childMergeAlpha = 1.0;
+            if (m > 0.40) {
+              const coreT = Math.min(1, (m - 0.40) / 0.60);
+              const smoothCore = coreT * coreT * (3 - 2 * coreT);
+              childMergeScale = 1.0 - smoothCore * 0.88;
+            }
+            if (m > 0.52) {
+              const alphaT = Math.min(1, (m - 0.52) / 0.45);
+              childMergeAlpha = 1.0 - alphaT * alphaT;
+            }
+
+            const currentScale = obj.targetScale * Math.max(0, bounceMultiplier) * globalNodeScale * massSwell * pulseSwell * childMergeScale;
+            obj.massSwell = massSwell;
+            obj.currentScale = currentScale;
+            obj.worldRadius = CIRCLE_TEX_RADIUS * currentScale;
+            obj.childMergeAlpha = childMergeAlpha;
+            obj.spawnP = p;
+            obj.isSpawned = isSpawned;
+
+            node.worldRadius = obj.worldRadius;
+            node.repulseStrength = repulseStrength;
+          }
+
+          // Pass 3: Top-down rendered position interpolation into parent (with organic swirl)
+          for (let i = 0; i < topDownOrder.length; i++) {
+            const id = topDownOrder[i];
+            const obj = spriteMap.get(id);
+            if (!obj) continue;
+
+            const node = obj.node;
+            const homeX = typeof node.x === 'number' && !isNaN(node.x) ? node.x : 0;
+            const homeY = typeof node.y === 'number' && !isNaN(node.y) ? node.y : 0;
+
+            const pId = parentMap.get(id);
+            const parentObj = pId ? spriteMap.get(pId) : null;
+            const m = obj.mergeProgress;
+
+            if (!obj.isSpawned && parentObj) {
+              obj.rx = parentObj.rx;
+              obj.ry = parentObj.ry;
+            } else if (parentObj && m > 0.0005 && globalDraggingNodeId !== id) {
+              const px = parentObj.rx;
+              const py = parentObj.ry;
+              const dx = homeX - px;
+              const dy = homeY - py;
+
+              const pullEase = m * m * (3 - 2 * m);
+              const swirl = m * (1 - m) * obj.swirlFactor;
+
+              obj.rx = px + dx * (1 - pullEase) - dy * swirl;
+              obj.ry = py + dy * (1 - pullEase) + dx * swirl;
+            } else {
+              obj.rx = homeX;
+              obj.ry = homeY;
+            }
+
+            node.rx = obj.rx;
+            node.ry = obj.ry;
+            node.mergeProgress = m;
+            node.absorbedMass = obj.absorbedMass;
+          }
+
+          // Dynamic zoom scaling factors
+          const zoomLineRatio = 0.45 / Math.max(0.015, zoom);
+          const dynamicZoomLineScale = zoom < 0.45
+            ? Math.pow(zoomLineRatio, 0.68)
+            : Math.pow(zoomLineRatio, 0.42);
+          const edgeZoomBoost = globalLineScale * dynamicZoomLineScale;
+          const zoomAlphaBoost = zoom < 0.45 ? Math.min(1.45, Math.pow(zoomLineRatio, 0.22)) : 1.0;
+
+          const zoomTextRatio = 0.70 / Math.max(0.02, zoom);
+          const baseTextZoomScale = (zoom < 0.70
+            ? Math.pow(zoomTextRatio, 0.66)
+            : Math.pow(zoomTextRatio, 0.48)) * globalTextScale;
+
+          // D. OVERLAY RINGS (Selected CAD Reticle, Active VS Code File & Hover Glow)
+          overlayLayer.clear();
+          const pulse = (Math.sin(frameCount * 0.14 * animSpeed) + 1) * 0.5;
+
+          currentGraphNodes.forEach(node => {
+            const obj = spriteMap.get(node.id);
+            if (!obj || !obj.isSpawned) return;
+
+            const isSelected = currentSelectedId === node.id;
+            const normNodeFile = (node.data?.filePath || '').replace(/\\/g, '/');
+            const normActiveFile = (currentActiveFilePath || '').replace(/\\/g, '/');
+            const isActive = !!(
+              normActiveFile &&
+              normNodeFile &&
+              (node.data?.nodeType === 'file' || node.nodeType === 'file') &&
+              (normActiveFile === normNodeFile || normActiveFile.endsWith('/' + normNodeFile) || normNodeFile.endsWith('/' + normActiveFile))
+            );
+            const isSearchMatch = query.length > 0 && (node.name || '').toLowerCase().includes(query);
+
+            if ((isSelected || isActive || isSearchMatch) && obj.childMergeAlpha > 0.05) {
+              const ox = Math.round(obj.rx);
+              const oy = Math.round(obj.ry);
+              const baseR = obj.worldRadius || 18;
+              const innerR = baseR + 3.5 * edgeZoomBoost;
+
+              overlayLayer.circle(ox, oy, innerR);
+              overlayLayer.stroke({
+                width: (isSelected ? 1.8 : 1.5) * edgeZoomBoost,
+                color: isSelected ? 0x38bdf8 : isSearchMatch ? 0xfacc15 : 0x38bdf8,
+                alpha: (isSelected ? 0.95 : 0.78) * obj.childMergeAlpha
+              });
+
+              if (isSelected) {
+                const auraR = innerR + 4.5 + (pulse * 2.5);
+                overlayLayer.circle(ox, oy, auraR);
+                overlayLayer.stroke({ width: 1.0 * edgeZoomBoost, color: 0x0284c7, alpha: (0.35 + pulse * 0.15) * obj.childMergeAlpha });
+                overlayLayer.fill({ color: 0x0284c7, alpha: (0.08 + pulse * 0.04) * obj.childMergeAlpha });
+
+                // Precision CAD Reticle (4 Cardinal Marks)
+                const tickGap = 2.0 * edgeZoomBoost;
+                const tickLen = 4.0 * edgeZoomBoost;
+                const tickR = auraR + tickGap;
+                overlayLayer.moveTo(ox, oy - tickR);
+                overlayLayer.lineTo(ox, oy - tickR - tickLen);
+                overlayLayer.moveTo(ox, oy + tickR);
+                overlayLayer.lineTo(ox, oy + tickR + tickLen);
+                overlayLayer.moveTo(ox - tickR, oy);
+                overlayLayer.lineTo(ox - tickR - tickLen, oy);
+                overlayLayer.moveTo(ox + tickR, oy);
+                overlayLayer.lineTo(ox + tickR + tickLen, oy);
+                overlayLayer.stroke({ width: 1.2 * edgeZoomBoost, color: 0x38bdf8, alpha: 0.85 * obj.childMergeAlpha });
+              }
+            }
+          });
+
+          // E. DYNAMIC ML NEBULA CONVEX HULLS (Synchronized With Procedural Merging)
+          nebulaLayer.clear();
+          let drewAnyNebula = false;
+
+          if (zoom <= 1.65) {
+            const closeUpFade = zoom > 1.15 ? Math.max(0, 1 - (zoom - 1.15) / 0.50) : 1.0;
+            const nebulaZoomScale = Math.pow(0.45 / Math.max(0.02, zoom), 0.25) * globalNodeScale;
+            const nebulaColors = THEME.nebula.colors || [];
+
+            if (frameCount % 3 === 0 || cachedNebulaHulls.length === 0) {
+              cachedNebulaHulls = [];
+              const groups = {};
+              const groupWeights = {};
+
+              currentGraphNodes.forEach(n => {
+                const comm = n.data?.community;
+                const obj = spriteMap.get(n.id);
+                if (comm === undefined || comm === null || !obj || !obj.isSpawned || obj.spawnP <= 0.3) return;
+
+                const m = obj.mergeProgress;
+                const pId = parentMap.get(n.id);
+                const pObj = pId ? spriteMap.get(pId) : null;
+                const sameCommParent = pObj && pObj.node?.data?.community === comm;
+
+                if (sameCommParent && m > 0.94) return;
+
+                const memberWeight = (!sameCommParent && pObj) ? Math.max(0, 1 - m * 1.15) : (1 - m * 0.4);
+                if (memberWeight <= 0.04) return;
+
+                if (!groups[comm]) {
+                  groups[comm] = [];
+                  groupWeights[comm] = 0;
+                }
+                groups[comm].push({ obj, m, memberWeight });
+                if (memberWeight > groupWeights[comm]) {
+                  groupWeights[comm] = memberWeight;
+                }
+              });
+
+              const baseNebulaPad = THEME.nebula.padding * 0.55 * nebulaZoomScale;
+              const NEBULA_ANGLES = 12;
+
+              Object.entries(groups).forEach(([commId, entries]) => {
+                if (entries.length === 0 || nebulaColors.length === 0) return;
+                const commAlphaWeight = Math.min(1, groupWeights[commId] || 0) * closeUpFade;
+                if (commAlphaWeight <= 0.02) return;
+
+                const pts = [];
+                for (let i = 0; i < entries.length; i++) {
+                  const { obj: o, m, memberWeight } = entries[i];
+                  const padRadius = (o.worldRadius * 1.35 + baseNebulaPad * (1 - m * 0.70)) * Math.max(0.25, memberWeight);
+                  for (let a = 0; a < NEBULA_ANGLES; a++) {
+                    const theta = (a * Math.PI * 2) / NEBULA_ANGLES;
+                    pts.push([
+                      o.rx + Math.cos(theta) * padRadius,
+                      o.ry + Math.sin(theta) * padRadius
+                    ]);
+                  }
+                }
+
+                const hull = pts.length >= 3 ? polygonHull(pts) : null;
+                if (hull && hull.length >= 3) {
+                  const colorObj = nebulaColors[parseInt(commId, 10) % nebulaColors.length];
+                  const fillAlpha = THEME.nebula.fillOpacity * commAlphaWeight;
+                  const strokeAlpha = THEME.nebula.strokeOpacity * commAlphaWeight;
+                  const strokeWidth = Math.max(12, 34 * nebulaZoomScale);
+                  cachedNebulaHulls.push({
+                    hull,
+                    colorObj,
+                    fillAlpha,
+                    strokeAlpha,
+                    strokeWidth
+                  });
+                }
+              });
+            }
+
+            for (let k = 0; k < cachedNebulaHulls.length; k++) {
+              const item = cachedNebulaHulls[k];
+              const hull = item.hull;
+              const hLen = hull.length;
+              drewAnyNebula = true;
+
+              const startMidX = (hull[hLen - 1][0] + hull[0][0]) * 0.5;
+              const startMidY = (hull[hLen - 1][1] + hull[0][1]) * 0.5;
+              nebulaLayer.moveTo(startMidX, startMidY);
+
+              for (let idx = 0; idx < hLen; idx++) {
+                const curr = hull[idx];
+                const next = hull[(idx + 1) % hLen];
+                const midX = (curr[0] + next[0]) * 0.5;
+                const midY = (curr[1] + next[1]) * 0.5;
+                nebulaLayer.quadraticCurveTo(curr[0], curr[1], midX, midY);
+              }
+              nebulaLayer.closePath();
+
+              nebulaLayer.fill({ color: hexToNumber(item.colorObj.fill), alpha: item.fillAlpha });
+              nebulaLayer.stroke({
+                color: hexToNumber(item.colorObj.stroke),
+                alpha: item.strokeAlpha,
+                width: item.strokeWidth,
+                join: 'round',
+                cap: 'round'
+              });
+            }
+          } else {
+            cachedNebulaHulls = [];
+          }
+          nebulaLayer.visible = drewAnyNebula;
+
+          // F. EDGE & CROSS-STACK LASER BRIDGE PIPELINE
+          edgeLayer.clear();
+          bridgePhotonLayer.clear();
+          drawnConduits.clear();
+
+          const getEffectiveMass = (obj) => {
+            if (!obj) return 0;
+            let mass = obj.absorbedMass || 0;
+            let currId = obj.node?.id;
+            let guard = 0;
+            while (currId && parentMap.has(currId) && guard < 32) {
+              guard++;
+              const pId = parentMap.get(currId);
+              const pObj = spriteMap.get(pId);
+              if (pObj && (pObj.absorbedMass || 0) > mass) {
+                mass = pObj.absorbedMass || 0;
+              }
+              currId = pId;
+            }
+            return mass;
+          };
+
+          const conduitBundleCounts = new Map();
+          for (let i = 0; i < currentGraphEdges.length; i++) {
+            const e = currentGraphEdges[i];
+            const sId = typeof e.source === 'object' ? e.source.id : e.source;
+            const tId = typeof e.target === 'object' ? e.target.id : e.target;
+            const s = spriteMap.get(sId);
+            const t = spriteMap.get(tId);
+            if (!s || !t) continue;
+            const qx1 = Math.round(s.rx * 0.25);
+            const qy1 = Math.round(s.ry * 0.25);
+            const qx2 = Math.round(t.rx * 0.25);
+            const qy2 = Math.round(t.ry * 0.25);
+            const pairKey = (qx1 < qx2 || (qx1 === qx2 && qy1 <= qy2))
+              ? `${e.type || 'hierarchy'}:${qx1},${qy1}-${qx2},${qy2}`
+              : `${e.type || 'hierarchy'}:${qx2},${qy2}-${qx1},${qy1}`;
+            conduitBundleCounts.set(pairKey, (conduitBundleCounts.get(pairKey) || 0) + 1);
+          }
+
+          const allowPhotons = curSettings.spatialParticles ?? true;
+
+          currentGraphEdges.forEach(edge => {
+            const srcId = typeof edge.source === 'object' ? edge.source.id : edge.source;
+            const tgtId = typeof edge.target === 'object' ? edge.target.id : edge.target;
+            const srcObj = spriteMap.get(srcId);
+            const tgtObj = spriteMap.get(tgtId);
+
+            if (!srcObj || !tgtObj || !srcObj.isSpawned || !tgtObj.isSpawned) return;
+
+            const sx = srcObj.rx;
+            const sy = srcObj.ry;
+            const tx = tgtObj.rx;
+            const ty = tgtObj.ry;
+            if (isNaN(sx) || isNaN(sy) || isNaN(tx) || isNaN(ty)) return;
+
+            const dx = tx - sx;
+            const dy = ty - sy;
+            const edgeLen = Math.sqrt(dx * dx + dy * dy);
+            if (edgeLen < 2.5) return;
+
+            const minX = Math.min(sx, tx);
+            const maxX = Math.max(sx, tx);
+            const minY = Math.min(sy, ty);
+            const maxY = Math.max(sy, ty);
+            if (
+              maxX < visibleBounds.x - 160 ||
+              minX > visibleBounds.x + visibleBounds.width + 160 ||
+              maxY < visibleBounds.y - 160 ||
+              minY > visibleBounds.y + visibleBounds.height + 160
+            ) {
+              return;
+            }
+
+            const srcSpawn = srcObj.spawnP ?? 0;
+            const tgtSpawn = tgtObj.spawnP ?? 0;
+            const edgeSpawnAlpha = Math.min(srcSpawn, tgtSpawn);
+            if (edgeSpawnAlpha < 0.05) return;
+
+            const isCall = edge.type === 'call';
+            const isBridge = edge.type === 'network_bridge';
+            const isImport = edge.type === 'import';
+            const isHierarchy = edge.type === 'hierarchy' || !edge.type;
+
+            let mergeEdgeFade = 1.0;
+            if (isHierarchy) {
+              const childM = Math.max(srcObj.mergeProgress || 0, tgtObj.mergeProgress || 0);
+              mergeEdgeFade = Math.max(0, 1 - childM * 1.65);
+            } else {
+              mergeEdgeFade = Math.min(1, edgeLen / Math.max(18, (srcObj.worldRadius + tgtObj.worldRadius) * 0.6));
+            }
+            if (mergeEdgeFade < 0.02) return;
+
+            const isHoveredHighlight = currentActiveRay?.activeE?.has(edge.id);
+            const isDimmedByRay = currentActiveRay && !isHoveredHighlight;
+
+            const qx1 = Math.round(sx * 0.25);
+            const qy1 = Math.round(sy * 0.25);
+            const qx2 = Math.round(tx * 0.25);
+            const qy2 = Math.round(ty * 0.25);
+            const pairKey = (qx1 < qx2 || (qx1 === qx2 && qy1 <= qy2))
+              ? `${edge.type || 'hierarchy'}:${qx1},${qy1}-${qx2},${qy2}`
+              : `${edge.type || 'hierarchy'}:${qx2},${qy2}-${qx1},${qy1}`;
+
+            if (!isHoveredHighlight && !isBridge) {
+              if (drawnConduits.has(pairKey)) return;
+              drawnConduits.add(pairKey);
+            }
+
+            const bundleCount = conduitBundleCounts.get(pairKey) || 1;
+            const bundleBoost = bundleCount > 1 ? (1.0 + Math.min(1.25, Math.log2(bundleCount) * 0.35)) : 1.0;
+
+            const srcMass = getEffectiveMass(srcObj);
+            const tgtMass = getEffectiveMass(tgtObj);
+            const combinedMass = srcMass + tgtMass;
+            const massConduitBoost = 1.0 + Math.min(0.75, Math.pow(Math.max(0, combinedMass), 0.38) * 0.14);
+
+            let baseLineWidth = THEME.edges.widthHierarchy;
+            if (isCall) baseLineWidth = purpleLineWidth;
+            else if (isBridge) baseLineWidth = bridgeLineWidth;
+            else if (isImport) baseLineWidth = Math.max(1.0, purpleLineWidth * 0.85);
+
+            let edgeColor = hexToNumber(
+              isCall
+                ? THEME.edges.call
+                : isBridge
+                  ? THEME.edges.network_bridge
+                  : isImport
+                    ? THEME.edges.import
+                    : THEME.edges.hierarchy
+            );
+            let edgeAlpha = Math.min(0.92, THEME.edges.opacityNormal * zoomAlphaBoost) * edgeSpawnAlpha * mergeEdgeFade;
+            let edgeWidth = Math.max(0.35 / Math.max(0.01, zoom), baseLineWidth * edgeZoomBoost * massConduitBoost * bundleBoost);
+
+            if (isHoveredHighlight) {
+              edgeColor = hexToNumber(
+                isCall
+                  ? '#c084fc'
+                  : isBridge
+                    ? '#00ffff'
+                    : isImport
+                      ? THEME.edges.importGlow
+                      : THEME.edges.hierarchyGlow
+              );
+              edgeAlpha = 1.0 * mergeEdgeFade;
+              edgeWidth = Math.max(0.55 / Math.max(0.01, zoom), selectedLineWidth * edgeZoomBoost * massConduitBoost * bundleBoost);
+            } else if (isDimmedByRay) {
+              edgeAlpha = THEME.edges.opacityDimmed * edgeSpawnAlpha * mergeEdgeFade;
+            } else if (query.length > 0) {
+              edgeAlpha *= 0.35;
+            }
+
+            edgeLayer.moveTo(Math.round(sx), Math.round(sy));
+            edgeLayer.lineTo(Math.round(tx), Math.round(ty));
+            edgeLayer.stroke({ width: edgeWidth, color: edgeColor, alpha: edgeAlpha });
+
+            // Traveling energy photons exclusively on network bridges (matches original IDE)
+            if (isBridge && edgeSpawnAlpha > 0.4 && mergeEdgeFade > 0.2 && allowPhotons) {
+              const bridgeGlowWidth = Math.max(3.2 * bridgeLineWidth, 4.0) * edgeZoomBoost * massConduitBoost * bundleBoost;
+              edgeLayer.moveTo(Math.round(sx), Math.round(sy));
+              edgeLayer.lineTo(Math.round(tx), Math.round(ty));
+              edgeLayer.stroke({ width: bridgeGlowWidth, color: 0x00f0ff, alpha: 0.18 * edgeSpawnAlpha * mergeEdgeFade });
+
+              for (let pIdx = 0; pIdx < 2; pIdx++) {
+                const photonT = ((frameCount * 0.018 * animSpeed) + (pIdx * 0.5)) % 1.0;
+                const px = sx + (tx - sx) * photonT;
+                const py = sy + (ty - sy) * photonT;
+
+                bridgePhotonLayer.circle(Math.round(px), Math.round(py), Math.max(1.5, bridgeLineWidth * 1.4) * edgeZoomBoost * massConduitBoost);
+                bridgePhotonLayer.fill({ color: 0xffffff, alpha: 0.95 * mergeEdgeFade });
+                bridgePhotonLayer.circle(Math.round(px), Math.round(py), Math.max(3.0, bridgeLineWidth * 2.8) * edgeZoomBoost * massConduitBoost);
+                bridgePhotonLayer.fill({ color: 0x00f0ff, alpha: 0.35 * mergeEdgeFade });
+              }
+            }
+          });
+
+          // G. PROCEDURAL CELESTIAL ORBS & CRISP HIGH-RES LABELS
+          nodeLayer.alpha = 1.0;
+          labelLayer.alpha = 1.0;
+          labelLayer.visible = allowLabels;
+
+          currentGraphNodes.forEach(node => {
+            const obj = spriteMap.get(node.id);
+            if (!obj || typeof node.x !== 'number' || isNaN(node.x)) return;
+
+            const nType = node.data?.nodeType || node.nodeType;
+            const isFolder = nType === 'folder';
+            const isFile = nType === 'file';
+            const m = obj.mergeProgress;
+            const p = obj.spawnP;
+            const childMergeAlpha = obj.childMergeAlpha;
+
+            const finalX = Math.round(obj.rx);
+            const finalY = Math.round(obj.ry);
+
+            obj.sprite.x = finalX;
+            obj.sprite.y = finalY;
+            obj.sprite.scale.set(obj.currentScale);
+            obj.sprite.visible = p > 0.01 && childMergeAlpha > 0.01;
+            obj.sprite.eventMode = (!obj.isSpawned || m > 0.45) ? 'none' : 'static';
+
+            const orbTextBoost = 1.0 + ((obj.massSwell || 1) - 1) * 0.28;
+            const nodeLabelScale = baseTextZoomScale * orbTextBoost;
+
+            const cullMargin = 180 * nodeLabelScale;
+            const inFrustum = (
+              finalX >= visibleBounds.x - cullMargin &&
+              finalX <= visibleBounds.x + visibleBounds.width + cullMargin &&
+              finalY >= visibleBounds.y - cullMargin &&
+              finalY <= visibleBounds.y + visibleBounds.height + cullMargin
+            );
+
+            obj.label.scale.set(nodeLabelScale);
+            obj.label.x = finalX;
+            obj.label.y = finalY + obj.worldRadius + (5 * nodeLabelScale);
+
+            const folderZoomAlpha = Math.max(0, Math.min(1, (zoom - folderLabelZoom * 0.85) / Math.max(0.02, folderLabelZoom * 0.25)));
+            const fileZoomAlpha = Math.max(0, Math.min(1, (zoom - fileLabelZoom * 0.85) / Math.max(0.02, fileLabelZoom * 0.25)));
+            const funcZoomAlpha = Math.max(0, Math.min(1, (zoom - funcLabelZoom * 0.85) / Math.max(0.02, funcLabelZoom * 0.25)));
+
+            const showFolderText = isFolder && folderZoomAlpha > 0.01 && m < 0.22;
+            const showFileText = isFile && fileZoomAlpha > 0.01 && m < 0.22;
+            const showFuncText = !isFolder && !isFile && funcZoomAlpha > 0.01 && m < 0.16;
+            const isTextVisible = allowLabels && (showFolderText || showFileText || showFuncText);
+
+            const isSelected = currentSelectedId === node.id;
+            const isHoveredHighlight = currentActiveRay?.activeN?.has(node.id);
+            const isSearchMatch = query.length > 0 && (node.name || '').toLowerCase().includes(query);
+
+            obj.label.visible = allowLabels && inFrustum && (isTextVisible || isSelected || isSearchMatch) && p > 0.85;
+
+            const isDimmedByRay = currentActiveRay && !isHoveredHighlight;
+            const isDimmedBySearch = query.length > 0 && !isSearchMatch;
+
+            let baseAlpha = 1.0;
+            if (isSelected || isSearchMatch) {
+              baseAlpha = 1.0;
+            } else if (isDimmedByRay) {
+              baseAlpha = THEME.edges.opacityDimmed;
+            } else if (isDimmedBySearch) {
+              baseAlpha = 0.16;
+            }
+
+            const nodeZoomAlpha = isFolder ? folderZoomAlpha : isFile ? fileZoomAlpha : funcZoomAlpha;
+            const labelMergeAlpha = (isSelected || isSearchMatch) ? 1.0 : (Math.max(0, 1 - m * 4.8) * nodeZoomAlpha);
+
+            obj.sprite.alpha = baseAlpha * childMergeAlpha;
+            obj.label.alpha = baseAlpha * labelMergeAlpha;
+
+            if (isSelected) {
+              obj.sprite.tint = 0x67e8f9;
+            } else if (isHoveredHighlight) {
+              obj.sprite.tint = 0x60a5fa;
+            } else {
+              obj.sprite.tint = obj.color;
+            }
+          });
+        } catch (err) {
+          console.error('[Neuron Spatial Canvas] Tick error recovered:', err);
         }
       });
-      if (minX !== Infinity) {
+
+      const handleCenterCamera = () => {
+        if (!viewportRef.current || !simDataRef.current?.nodes?.length) return;
+        const nodes = simDataRef.current.nodes;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        nodes.forEach(n => {
+          if (typeof n.x === 'number' && !isNaN(n.x) && n.isSpawned !== false) {
+            minX = Math.min(minX, n.x);
+            maxX = Math.max(maxX, n.x);
+            minY = Math.min(minY, n.y);
+            maxY = Math.max(maxY, n.y);
+          }
+        });
+        if (minX === Infinity) {
+          minX = -200; maxX = 200; minY = -200; maxY = 200;
+        }
         const cx = (minX + maxX) / 2;
         const cy = (minY + maxY) / 2;
+        const spanW = Math.max(250, maxX - minX + 180);
+        const spanH = Math.max(250, maxY - minY + 180);
+        const scrW = Math.max(100, app.screen.width);
+        const scrH = Math.max(100, app.screen.height);
+        const fitZoom = Math.max(0.08, Math.min(1.2, Math.min(scrW / spanW, scrH / spanH) * 0.85));
+
         viewportRef.current.animate({
           position: { x: cx, y: cy },
-          scale: 0.75,
-          time: 600,
+          scale: fitZoom,
+          time: 550,
           ease: 'easeInOutQuad'
         });
-      }
+      };
+
+      const handleForceSyncResize = () => {
+        if (!containerRef.current || !appRef.current?.renderer) return;
+        const w = Math.max(1, Math.floor(containerRef.current.clientWidth || 0));
+        const h = Math.max(1, Math.floor(containerRef.current.clientHeight || 0));
+        if (w <= 1 || h <= 1) return;
+
+        const prevC = viewport ? { x: viewport.center.x, y: viewport.center.y } : null;
+        if (appRef.current.screen.width !== w || appRef.current.screen.height !== h) {
+          appRef.current.renderer.resize(w, h);
+          if (appRef.current.stage) {
+            appRef.current.stage.hitArea = appRef.current.screen;
+          }
+          if (viewport) {
+            viewport.resize(w, h, 300000, 300000);
+            if (prevC && !isNaN(prevC.x) && !isNaN(prevC.y)) {
+              viewport.moveCenter(prevC.x, prevC.y);
+            }
+            viewport.update(0);
+          }
+        }
+        try {
+          appRef.current.render();
+        } catch {}
+      };
+
+      const resizeObserver = new ResizeObserver(handleForceSyncResize);
+      resizeObserver.observe(containerRef.current);
+
+      window.addEventListener('resize', handleForceSyncResize);
+      window.addEventListener('neuron-panel-visible', handleForceSyncResize);
+      window.addEventListener('neuron-center-camera', handleCenterCamera);
+
+      return () => {
+        window.removeEventListener('pointerup', handleGlobalPointerUp);
+        window.removeEventListener('resize', handleForceSyncResize);
+        window.removeEventListener('neuron-panel-visible', handleForceSyncResize);
+        window.removeEventListener('neuron-center-camera', handleCenterCamera);
+        resizeObserver.disconnect();
+      };
     };
 
-    window.addEventListener('neuron-center-camera', handleCenterCamera);
+    let cleanupEvents = null;
+    initPixi().then((cleanupFn) => {
+      if (isMounted) {
+        cleanupEvents = cleanupFn;
+      } else {
+        cleanupFn?.();
+      }
+    });
 
     return () => {
       isMounted = false;
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('neuron-center-camera', handleCenterCamera);
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (pixiAppRef.current) {
-        pixiAppRef.current.destroy(true, { children: true });
-        pixiAppRef.current = null;
+      cleanupEvents?.();
+      cleanupCanvasListeners?.();
+      if (appRef.current) {
+        try {
+          appRef.current.destroy(true, { children: true });
+        } catch {}
+        appRef.current = null;
       }
+      viewportRef.current = null;
+      spriteMap.clear();
     };
-  }, []);
+  }, [simDataRef, contextEpoch]);
 
-  // Main 60 FPS Render & Celestial LOD Animation Loop
-  useEffect(() => {
-    let frameCount = 0;
-    let draggingNodeId = null;
-
-    // Topology Hierarchy Cache
-    let cachedSig = '';
-    let parentMap = new Map();
-    let childrenListMap = new Map();
-    let topDownOrder = [];
-    let bottomUpOrder = [];
-    let nodeMetaMap = new Map();
-    let cachedNebulaHulls = [];
-
-    const rebuildHierarchy = (nodes, edges) => {
-      const sig = `${nodes.length}:${edges.length}`;
-      if (sig === cachedSig) return;
-      cachedSig = sig;
-
-      parentMap = new Map();
-      childrenListMap = new Map();
-      topDownOrder = [];
-      nodeMetaMap = new Map();
-
-      // Trace hierarchy edges (parent -> child)
-      edges.forEach(e => {
-        if (e.type === 'hierarchy') {
-          const sId = typeof e.source === 'object' ? e.source.id : e.source;
-          const tId = typeof e.target === 'object' ? e.target.id : e.target;
-          parentMap.set(tId, sId);
-          if (!childrenListMap.has(sId)) childrenListMap.set(sId, []);
-          childrenListMap.get(sId).push(tId);
-        }
-      });
-
-      // Topological BFS Queue
-      const visited = new Set();
-      const queue = [];
-
-      // Find root nodes (no parents)
-      nodes.forEach(n => {
-        if (!parentMap.has(n.id)) {
-          queue.push(n.id);
-          visited.add(n.id);
-        }
-      });
-
-      let qIdx = 0;
-      while (qIdx < queue.length) {
-        const currId = queue[qIdx++];
-        topDownOrder.push(currId);
-        const kids = childrenListMap.get(currId) || [];
-        for (let i = 0; i < kids.length; i++) {
-          const kId = kids[i];
-          if (!visited.has(kId)) {
-            visited.add(kId);
-            queue.push(kId);
-          }
-        }
-      }
-
-      nodes.forEach(n => {
-        if (!visited.has(n.id)) {
-          visited.add(n.id);
-          topDownOrder.push(n.id);
-        }
-      });
-
-      bottomUpOrder = [...topDownOrder].reverse();
-
-      // Store node roles and stagger
-      nodes.forEach(n => {
-        const isRoot = !parentMap.has(n.id);
-        const h = hashString01(n.id);
-        const stagger = (h - 0.5) * 0.035;
-
-        if (n.tier === 0 || n.nodeType === 'folder') {
-          nodeMetaMap.set(n.id, {
-            role: isRoot ? 'primaryRoot' : 'folder',
-            stagger
-          });
-        } else if (n.tier === 1 || n.nodeType === 'file') {
-          nodeMetaMap.set(n.id, {
-            role: 'file',
-            stagger
-          });
-        } else {
-          nodeMetaMap.set(n.id, {
-            role: 'function',
-            stagger
-          });
-        }
-      });
-    };
-
-    const renderLoop = () => {
-      animFrameRef.current = requestAnimationFrame(renderLoop);
-      frameCount++;
-
-      const app = pixiAppRef.current;
-      const viewport = viewportRef.current;
-      const layers = layersRef.current;
-      const circleTex = circleTextureRef.current;
-      if (!app || !viewport || !layers.edgeLayer || !circleTex) return;
-
-      const zoom = viewport.scale.x;
-      const nodes = simDataRef.current?.nodes || [];
-      const edges = simDataRef.current?.edges || [];
-      const spriteMap = spriteMapRef.current;
-
-      rebuildHierarchy(nodes, edges);
-
-      const visibleBounds = viewport.getVisibleBounds();
-
-      // Dynamic zoom line and text scaling
-      const zoomRatio = 0.45 / Math.max(0.015, zoom);
-      const dynamicZoomLineScale = (zoom < 0.45
-        ? Math.pow(zoomRatio, 0.68)
-        : Math.pow(zoomRatio, 0.42)) * lineScale;
-
-      const textZoomRatio = 0.70 / Math.max(0.02, zoom);
-      const baseTextZoomScale = (zoom < 0.70
-        ? Math.pow(textZoomRatio, 0.66)
-        : Math.pow(textZoomRatio, 0.48)) * textScale;
-
-      // -----------------------------------------------------------------------
-      // Synchronize Node Sprites (Created once via Texture, Zero Stroke)
-      // -----------------------------------------------------------------------
-      nodes.forEach(node => {
-        let entry = spriteMap.get(node.id);
-
-        if (!entry) {
-          // Native PIXI.Sprite backed by high-res circle texture (NO WHITE OUTLINES)
-          const sprite = new PIXI.Sprite(circleTex);
-          sprite.anchor.set(0.5);
-          sprite.eventMode = 'static';
-          sprite.cursor = 'pointer';
-
-          // Node Dragging Handlers
-          let isDragging = false;
-          let dragOriginScreen = { x: 0, y: 0 };
-
-          sprite.on('pointerdown', (e) => {
-            if (e.button !== 0) return;
-            e.stopPropagation();
-
-            isDragging = true;
-            draggingNodeId = node.id;
-            dragOriginScreen = { x: e.global.x, y: e.global.y };
-
-            if (viewport.plugins) {
-              viewport.plugins.pause('drag');
-            }
-            viewport.pause = true;
-
-            const pos = viewport.toWorld(e.global);
-            onDragStart(node.id, pos.x, pos.y);
-          });
-
-          sprite.on('globalpointermove', (e) => {
-            if (isDragging && draggingNodeId === node.id) {
-              const pos = viewport.toWorld(e.global);
-              onDragMove(node.id, pos.x, pos.y);
-            }
-          });
-
-          const handlePointerUp = (e) => {
-            if (isDragging) {
-              isDragging = false;
-              draggingNodeId = null;
-
-              if (viewport.plugins) {
-                viewport.plugins.resume('drag');
-              }
-              viewport.pause = false;
-
-              onDragEnd(node.id);
-
-              // Use mouse screen displacement to cleanly distinguish click vs drag
-              const curX = e?.global ? e.global.x : dragOriginScreen.x;
-              const curY = e?.global ? e.global.y : dragOriginScreen.y;
-              const dx = curX - dragOriginScreen.x;
-              const dy = curY - dragOriginScreen.y;
-              const distMoved = Math.sqrt(dx * dx + dy * dy);
-              if (distMoved < 8) {
-                onNodeClick(node);
-              }
-            }
-          };
-
-          sprite.on('pointerup', handlePointerUp);
-          sprite.on('pointerupoutside', handlePointerUp);
-
-          sprite.on('pointertap', (e) => {
-            if (e.button === 0) {
-              e.stopPropagation();
-              onNodeClick(node);
-            }
-          });
-
-          sprite.on('pointerover', () => {
-            setHoveredNode(node);
-          });
-
-          sprite.on('pointerout', () => {
-            setHoveredNode(null);
-          });
-
-          // Text Label with drop-shadow
-          const label = new PIXI.Text({
-            text: node.name,
-            style: {
-              fontFamily: 'monospace',
-              fontSize: 11,
-              fill: 0xffffff,
-              align: 'center',
-              dropShadow: {
-                color: 0x000000,
-                blur: 3,
-                distance: 1
-              }
-            }
-          });
-          label.anchor.set(0.5, 0);
-          label.eventMode = 'none';
-
-          layers.nodeLayer.addChild(sprite);
-          layers.labelLayer.addChild(label);
-
-          // Compute Base Celestial Radius: Folder Sun (44), File Planet (26), Function Moon (14)
-          const isFolder = node.nodeType === 'folder' || node.tier === 0 || node.data?.nodeType === 'folder';
-          const isFile = node.nodeType === 'file' || node.tier === 1 || node.data?.nodeType === 'file';
-          const baseSize = isFolder ? THEME.sizes.folder : isFile ? THEME.sizes.file : THEME.sizes.function;
-          const targetScale = baseSize / CIRCLE_TEX_RADIUS;
-
-          // Pure Solid Tint
-          const hexColor = hexToNumber(THEME.nodes[node.nodeType] || (node.tier === 0 ? THEME.nodes.folder : node.tier === 1 ? THEME.nodes.file : THEME.nodes.function));
-          sprite.tint = hexColor;
-
-          sprite.scale.set(0);
-          sprite.visible = false;
-          label.visible = false;
-
-          entry = {
-            id: node.id,
-            sprite,
-            label,
-            node,
-            baseSize,
-            targetScale,
-            hexColor,
-            isMerged: false,
-            mergeProgress: 0,
-            absorbedMass: 0,
-            worldRadius: 0,
-            spawnP: node.spawnProgress || 0,
-            isSpawned: !!node.isSpawned,
-            rx: typeof node.x === 'number' ? node.x : 0,
-            ry: typeof node.y === 'number' ? node.y : 0
-          };
-
-          spriteMap.set(node.id, entry);
-        }
-      });
-
-      // -----------------------------------------------------------------------
-      // PASS 1 (Top-Down): Procedural LOD Camera Thresholds & Merge State
-      // -----------------------------------------------------------------------
-      const frameMassAccum = new Map();
-
-      for (let i = 0; i < topDownOrder.length; i++) {
-        const id = topDownOrder[i];
-        const entry = spriteMap.get(id);
-        if (!entry) continue;
-
-        let targetMerge = 0;
-        const meta = nodeMetaMap.get(id);
-
-        if (meta && meta.role !== 'primaryRoot' && draggingNodeId !== id) {
-          let threshold = 0;
-          if (meta.role === 'function') {
-            threshold = lod1 * (1 + meta.stagger);
-          } else if (meta.role === 'file') {
-            threshold = lod2 * (1 + meta.stagger);
-          } else if (meta.role === 'folder') {
-            threshold = lod3 * (1 + meta.stagger);
-          }
-
-          if (threshold > 0) {
-            const hyst = Math.max(0.002, threshold * 0.04);
-            if (entry.isMerged === undefined) {
-              entry.isMerged = zoom < threshold;
-              entry.mergeProgress = entry.isMerged ? 1.0 : 0.0;
-            } else if (!entry.isMerged && zoom < threshold - hyst) {
-              entry.isMerged = true;
-            } else if (entry.isMerged && zoom > threshold + hyst) {
-              entry.isMerged = false;
-            }
-            targetMerge = entry.isMerged ? 1.0 : 0.0;
-          }
-        }
-
-        // Smooth procedural merge interpolation
-        const prevM = entry.mergeProgress ?? 0;
-        const diff = targetMerge - prevM;
-        if (Math.abs(diff) > 0.001) {
-          const step = Math.sign(diff) * Math.max(0.025, Math.abs(diff) * 0.18);
-          entry.mergeProgress = Math.abs(step) >= Math.abs(diff) ? targetMerge : prevM + step;
-        } else {
-          entry.mergeProgress = targetMerge;
-        }
-
-        frameMassAccum.set(id, 0);
-      }
-
-      // -----------------------------------------------------------------------
-      // PASS 2 (Bottom-Up): Compute Absorbed Mass, Squeeze Scale & Alpha
-      // -----------------------------------------------------------------------
-      for (let i = 0; i < bottomUpOrder.length; i++) {
-        const id = bottomUpOrder[i];
-        const entry = spriteMap.get(id);
-        if (!entry) continue;
-
-        const node = entry.node;
-        if (node.isSpawned && (node.spawnProgress || 0) < 1) {
-          node.spawnProgress = Math.min(1, (node.spawnProgress || 0) + 0.038);
-        }
-
-        const p = Math.max(0, Math.min(1, node.spawnProgress || 0));
-        const isSpawned = !!node.isSpawned && p > 0.01;
-        const bounceMultiplier = isSpawned ? easeOutBack(p) : 0;
-        entry.spawnP = p;
-        entry.spawnProgress = p;
-        entry.isSpawned = isSpawned;
-
-        const m = entry.mergeProgress;
-        const pId = parentMap.get(id);
-
-        if (pId && frameMassAccum.has(pId)) {
-          if (m > 0.001) {
-            const transfer = m * m * (1.0 + (frameMassAccum.get(id) || 0));
-            frameMassAccum.set(pId, (frameMassAccum.get(pId) || 0) + transfer);
-          }
-        }
-
-        const targetMass = frameMassAccum.get(id) || 0;
-        entry.absorbedMass += (targetMass - entry.absorbedMass) * 0.25;
-
-        // Parent orbs swell slightly in world space when absorbing children
-        const massSwell = 1.0 + Math.min(2.5, Math.pow(Math.max(0, entry.absorbedMass), 0.52) * 0.35);
-
-        // Children shrink and fade when merging
-        let childMergeScale = 1.0;
-        let childMergeAlpha = 1.0;
-        if (m > 0.35) {
-          const coreT = Math.min(1, (m - 0.35) / 0.65);
-          childMergeScale = 1.0 - (coreT * coreT * (3 - 2 * coreT)) * 0.88;
-        }
-        if (m > 0.50) {
-          const alphaT = Math.min(1, (m - 0.50) / 0.48);
-          childMergeAlpha = 1.0 - alphaT * alphaT;
-        }
-
-        entry.currentScale = entry.targetScale * Math.max(0, bounceMultiplier) * nodeScale * massSwell * childMergeScale;
-        entry.worldRadius = CIRCLE_TEX_RADIUS * entry.currentScale;
-        entry.childMergeAlpha = childMergeAlpha;
-        entry.massSwell = massSwell;
-      }
-
-      // -----------------------------------------------------------------------
-      // PASS 3 (Top-Down): Interpolate Rendered Position cleanly into Parent
-      // -----------------------------------------------------------------------
-      for (let i = 0; i < topDownOrder.length; i++) {
-        const id = topDownOrder[i];
-        const entry = spriteMap.get(id);
-        if (!entry) continue;
-
-        const node = entry.node;
-        const homeX = typeof node.x === 'number' && !isNaN(node.x) ? node.x : 0;
-        const homeY = typeof node.y === 'number' && !isNaN(node.y) ? node.y : 0;
-
-        const pId = parentMap.get(id);
-        const parentEntry = pId ? spriteMap.get(pId) : null;
-        const m = entry.mergeProgress;
-        const isSpawned = entry.isSpawned;
-
-        if (!isSpawned && parentEntry) {
-          // Unspawned children anchor invisibly at parent's rendered coordinates
-          entry.rx = parentEntry.rx;
-          entry.ry = parentEntry.ry;
-        } else if (parentEntry && m > 0.001 && draggingNodeId !== id) {
-          const px = parentEntry.rx;
-          const py = parentEntry.ry;
-          const dx = homeX - px;
-          const dy = homeY - py;
-          const pullEase = m * m * (3 - 2 * m);
-
-          entry.rx = px + dx * (1 - pullEase);
-          entry.ry = py + dy * (1 - pullEase);
-        } else {
-          entry.rx = homeX;
-          entry.ry = homeY;
-        }
-
-        node.rx = entry.rx;
-        node.ry = entry.ry;
-        node.mergeProgress = m;
-        node.absorbedMass = entry.absorbedMass || 0;
-        node.isSpawned = isSpawned;
-        node.spawnProgress = p;
-      }
-
-      // -----------------------------------------------------------------------
-      // DYNAMIC ML NEBULA CONVEX HULLS (Synchronized With Procedural Merging)
-      // -----------------------------------------------------------------------
-      layers.nebulaLayer.clear();
-      let drewAnyNebula = false;
-
-      if (zoom <= 1.65) {
-        const closeUpFade = zoom > 1.15 ? Math.max(0, 1 - (zoom - 1.15) / 0.50) : 1.0;
-        const nebulaZoomScale = Math.pow(0.45 / Math.max(0.02, zoom), 0.25) * nodeScale;
-        const nebulaColors = THEME.nebula?.colors || [];
-
-        if (frameCount % 3 === 0 || cachedNebulaHulls.length === 0) {
-          cachedNebulaHulls = [];
-          const groups = {};
-          const groupWeights = {};
-
-          nodes.forEach(n => {
-            const comm = n.data?.community;
-            const entry = spriteMap.get(n.id);
-            if (comm === undefined || comm === null || !entry || !n.isSpawned || (n.spawnProgress || 0) <= 0.3) return;
-
-            const m = entry.mergeProgress ?? 0;
-            const pId = parentMap.get(n.id);
-            const parentEntry = pId ? spriteMap.get(pId) : null;
-            const sameCommParent = parentEntry && parentEntry.node?.data?.community === comm;
-
-            // If this node has fully merged into a parent of the SAME community, the parent orb already carries the hull
-            if (sameCommParent && m > 0.94) return;
-
-            // If merging into a parent of a DIFFERENT community, smoothly fade this node's contribution
-            const memberWeight = (!sameCommParent && parentEntry) ? Math.max(0, 1 - m * 1.15) : (1 - m * 0.4);
-            if (memberWeight <= 0.04) return;
-
-            if (!groups[comm]) {
-              groups[comm] = [];
-              groupWeights[comm] = 0;
-            }
-            groups[comm].push({ entry, m, sameCommParent, memberWeight });
-            if (memberWeight > groupWeights[comm]) {
-              groupWeights[comm] = memberWeight;
-            }
-          });
-
-          const baseNebulaPad = (THEME.nebula?.padding || 80) * 0.55 * nebulaZoomScale;
-          const NEBULA_ANGLES = 12;
-
-          Object.entries(groups).forEach(([commId, entries]) => {
-            if (entries.length === 0 || nebulaColors.length === 0) return;
-            const commAlphaWeight = Math.min(1, groupWeights[commId] || 0) * closeUpFade;
-            if (commAlphaWeight <= 0.02) return;
-
-            const pts = [];
-            for (let i = 0; i < entries.length; i++) {
-              const { entry: o, m, memberWeight } = entries[i];
-              // Dynamic halo radius around each orb that swells with worldRadius and contracts as children merge in
-              const padRadius = (o.worldRadius * 1.35 + baseNebulaPad * (1 - m * 0.70)) * Math.max(0.25, memberWeight);
-              for (let a = 0; a < NEBULA_ANGLES; a++) {
-                const theta = (a * Math.PI * 2) / NEBULA_ANGLES;
-                pts.push([
-                  o.rx + Math.cos(theta) * padRadius,
-                  o.ry + Math.sin(theta) * padRadius
-                ]);
-              }
-            }
-
-            const hull = pts.length >= 3 ? polygonHull(pts) : null;
-            if (hull && hull.length >= 3) {
-              const colorObj = nebulaColors[parseInt(commId, 10) % nebulaColors.length];
-              const fillAlpha = (THEME.nebula?.fillOpacity || 0.08) * commAlphaWeight;
-              const strokeAlpha = (THEME.nebula?.strokeOpacity || 0.20) * commAlphaWeight;
-              const strokeWidth = Math.max(12, 34 * nebulaZoomScale);
-              cachedNebulaHulls.push({
-                hull,
-                colorObj,
-                fillAlpha,
-                strokeAlpha,
-                strokeWidth
-              });
-            }
-          });
-        }
-
-        for (let k = 0; k < cachedNebulaHulls.length; k++) {
-          const item = cachedNebulaHulls[k];
-          const hull = item.hull;
-          const hLen = hull.length;
-          drewAnyNebula = true;
-
-          // Render a C1-continuous rounded B-spline curve through the convex hull midpoints
-          const startMidX = (hull[hLen - 1][0] + hull[0][0]) * 0.5;
-          const startMidY = (hull[hLen - 1][1] + hull[0][1]) * 0.5;
-          layers.nebulaLayer.moveTo(startMidX, startMidY);
-
-          for (let idx = 0; idx < hLen; idx++) {
-            const curr = hull[idx];
-            const next = hull[(idx + 1) % hLen];
-            const midX = (curr[0] + next[0]) * 0.5;
-            const midY = (curr[1] + next[1]) * 0.5;
-            layers.nebulaLayer.quadraticCurveTo(curr[0], curr[1], midX, midY);
-          }
-          layers.nebulaLayer.closePath();
-
-          layers.nebulaLayer.fill({ color: hexToNumber(item.colorObj.fill), alpha: item.fillAlpha });
-          layers.nebulaLayer.stroke({
-            color: hexToNumber(item.colorObj.stroke),
-            alpha: item.strokeAlpha,
-            width: item.strokeWidth,
-            join: 'round',
-            cap: 'round'
-          });
-        }
-      } else {
-        cachedNebulaHulls = [];
-      }
-      layers.nebulaLayer.visible = drewAnyNebula;
-
-      // -----------------------------------------------------------------------
-      // Render Overlay Rings (Active File, Selected Node & Hover Highlight Rings)
-      // -----------------------------------------------------------------------
-      layers.overlayLayer.clear();
-
-      nodes.forEach(node => {
-        const entry = spriteMap.get(node.id);
-        if (!entry || !entry.isSpawned) return;
-
-        const isSelected = selectedNodeId === node.id;
-        const isActive = activeFilePath && node.data?.filePath && activeFilePath.endsWith(node.data.filePath);
-        const isHovered = hoveredNode?.id === node.id;
-
-        if ((isSelected || isActive || isHovered) && entry.childMergeAlpha > 0.05) {
-          const rx = entry.rx;
-          const ry = entry.ry;
-          const r = entry.worldRadius + (isSelected ? 7 : isActive ? 5 : 4);
-
-          // Outer reticle contour ring
-          layers.overlayLayer.circle(rx, ry, r);
-          layers.overlayLayer.stroke({
-            width: (isSelected ? 2.8 : 2.0) * dynamicZoomLineScale,
-            color: isSelected ? 0x00f0ff : isActive ? 0x38bdf8 : 0x60a5fa,
-            alpha: 0.95 * entry.childMergeAlpha
-          });
-
-          // Soft radiant fill
-          layers.overlayLayer.circle(rx, ry, Math.max(1, r - 2));
-          layers.overlayLayer.fill({
-            color: 0x00f0ff,
-            alpha: (isSelected ? 0.20 : 0.12) * entry.childMergeAlpha
-          });
-        }
-      });
-
-      // -----------------------------------------------------------------------
-      // Render Edge Conduits & Laser Photons
-      // -----------------------------------------------------------------------
-      layers.edgeLayer.clear();
-      layers.photonLayer.clear();
-
-      edges.forEach(edge => {
-        const sId = typeof edge.source === 'object' ? edge.source.id : edge.source;
-        const tId = typeof edge.target === 'object' ? edge.target.id : edge.target;
-        const s = spriteMap.get(sId);
-        const t = spriteMap.get(tId);
-        if (!s || !t || !s.isSpawned || !t.isSpawned) return;
-
-        const sSpawn = s.spawnP ?? 1;
-        const tSpawn = t.spawnP ?? 1;
-        const edgeSpawnAlpha = Math.min(sSpawn, tSpawn);
-        if (edgeSpawnAlpha < 0.05) return;
-
-        const sx = s.rx;
-        const sy = s.ry;
-        const tx = t.rx;
-        const ty = t.ry;
-
-        if (isNaN(sx) || isNaN(sy) || isNaN(tx) || isNaN(ty)) return;
-
-        // Skip edges between orbs that have converged into the same parent
-        const dx = tx - sx;
-        const dy = ty - sy;
-        const edgeLen = Math.sqrt(dx * dx + dy * dy);
-        if (edgeLen < 3.0) return;
-
-        // Frustum culling for edges
-        const minX = Math.min(sx, tx);
-        const maxX = Math.max(sx, tx);
-        const minY = Math.min(sy, ty);
-        const maxY = Math.max(sy, ty);
-        if (
-          maxX < visibleBounds.x - 100 ||
-          minX > visibleBounds.x + visibleBounds.width + 100 ||
-          maxY < visibleBounds.y - 100 ||
-          minY > visibleBounds.y + visibleBounds.height + 100
-        ) {
-          return;
-        }
-
-        const isCall = edge.type === 'call';
-        const isBridge = edge.type === 'network_bridge';
-        const isImport = edge.type === 'import';
-        const isHierarchy = edge.type === 'hierarchy' || !edge.type;
-
-        let mergeEdgeFade = 1.0;
-        if (isHierarchy) {
-          const childM = Math.max(s.mergeProgress || 0, t.mergeProgress || 0);
-          mergeEdgeFade = Math.max(0, 1 - childM * 1.65);
-        } else {
-          mergeEdgeFade = Math.min(1, edgeLen / Math.max(18, (s.worldRadius + t.worldRadius) * 0.6));
-        }
-        if (mergeEdgeFade < 0.02) return;
-
-        let edgeWidth = (isBridge ? 2.0 : isCall ? 1.4 : isImport ? 1.2 : 1.0) * dynamicZoomLineScale;
-        let edgeColor = hexToNumber(THEME.edges[edge.type] || THEME.edges.hierarchy);
-        let edgeAlpha = (isBridge ? 0.85 : isCall ? 0.75 : 0.60) * Math.min(s.childMergeAlpha, t.childMergeAlpha) * edgeSpawnAlpha * mergeEdgeFade;
-
-        if (edgeAlpha < 0.02) return;
-
-        // Draw conduit line
-        layers.edgeLayer.moveTo(sx, sy);
-        layers.edgeLayer.lineTo(tx, ty);
-        layers.edgeLayer.stroke({ width: edgeWidth, color: edgeColor, alpha: edgeAlpha });
-
-        // Laser Photons on Bridges and Calls
-        if ((isBridge || isCall) && edgeAlpha > 0.3) {
-          for (let pIdx = 0; pIdx < 2; pIdx++) {
-            const photonT = ((frameCount * 0.02) + (pIdx * 0.5)) % 1.0;
-            const px = sx + (tx - sx) * photonT;
-            const py = sy + (ty - sy) * photonT;
-
-            layers.photonLayer.circle(px, py, Math.max(1.8, edgeWidth * 1.5));
-            layers.photonLayer.fill({ color: 0xffffff, alpha: 0.95 * edgeAlpha });
-
-            layers.photonLayer.circle(px, py, Math.max(3.5, edgeWidth * 2.8));
-            layers.photonLayer.fill({ color: isBridge ? 0x00f0ff : 0xa855f7, alpha: 0.35 * edgeAlpha });
-          }
-        }
-      });
-
-      // -----------------------------------------------------------------------
-      // Update Node Sprites & Text Labels
-      // -----------------------------------------------------------------------
-      nodes.forEach(node => {
-        const entry = spriteMap.get(node.id);
-        if (!entry) return;
-
-        const isFolder = node.tier === 0 || node.nodeType === 'folder';
-        const isFile = node.tier === 1 || node.nodeType === 'file';
-        const m = entry.mergeProgress;
-        const alpha = entry.childMergeAlpha;
-        const p = entry.spawnP || 0;
-        const isSpawned = entry.isSpawned;
-
-        entry.sprite.x = entry.rx;
-        entry.sprite.y = entry.ry;
-        entry.sprite.scale.set(entry.currentScale);
-        entry.sprite.alpha = alpha;
-        entry.sprite.visible = isSpawned && alpha > 0.02;
-        entry.sprite.eventMode = (!isSpawned || m > 0.45) ? 'none' : 'static';
-
-        // Label positioning & LOD visibility
-        const labelScale = baseTextZoomScale * (1.0 + ((entry.massSwell || 1) - 1) * 0.25);
-        entry.label.scale.set(labelScale);
-        entry.label.x = entry.rx;
-        entry.label.y = entry.ry + entry.worldRadius + (5 * labelScale);
-
-        // Zoom threshold visibility
-        const showFolderText = isFolder && zoom >= folderZoom && m < 0.25;
-        const showFileText = isFile && zoom >= fileZoom && m < 0.25;
-        const showFuncText = !isFolder && !isFile && zoom >= funcZoom && m < 0.2;
-
-        const inFrustum = (
-          entry.rx >= visibleBounds.x - 200 &&
-          entry.rx <= visibleBounds.x + visibleBounds.width + 200 &&
-          entry.ry >= visibleBounds.y - 200 &&
-          entry.ry <= visibleBounds.y + visibleBounds.height + 200
-        );
-
-        entry.label.visible = isSpawned && p > 0.85 && inFrustum && (showFolderText || showFileText || showFuncText) && alpha > 0.1;
-        entry.label.alpha = Math.max(0, 1 - m * 4.5) * alpha;
-      });
-    };
-
-    const handleGlobalPointerUp = () => {
-      if (draggingNodeId) {
-        draggingNodeId = null;
-        if (viewportRef.current) {
-          if (viewportRef.current.plugins) {
-            viewportRef.current.plugins.resume('drag');
-          }
-          viewportRef.current.pause = false;
-        }
-      }
-    };
-    window.addEventListener('pointerup', handleGlobalPointerUp);
-
-    renderLoop();
-
-    return () => {
-      window.removeEventListener('pointerup', handleGlobalPointerUp);
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    };
-  }, [
-    lineScale,
-    nodeScale,
-    textScale,
-    folderZoom,
-    fileZoom,
-    funcZoom,
-    lod1,
-    lod2,
-    lod3,
-    lod4,
-    activeFilePath,
-    hoveredNode
-  ]);
+  const showMinimap = settings?.spatialMinimap ?? true;
 
   return (
-    <div className="spatial-canvas-viewport" ref={containerRef}>
-      {/* Floating Node Tooltip Overlay (Never resizes window or causes jitter) */}
+    <div
+      className="spatial-canvas-viewport"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div ref={containerRef} className="w-full h-full relative outline-none overflow-hidden" />
+
+      {/* Minimalist Obsidian Hover Overview (Matches Original IDE PaneContent) */}
       {hoveredNode && (
-        <div className="floating-tooltip glass-panel px-3 py-2 rounded-lg font-mono text-[11px] shadow-2xl border border-blue-500/40 flex flex-col gap-1 max-w-[320px]">
-          <div className="flex items-center gap-1.5 font-semibold text-white">
+        <div
+          className="absolute top-3 right-3 max-w-xs z-30 border rounded-none p-2.5 pointer-events-none select-none flex flex-col gap-1"
+          style={{
+            backgroundColor: '#161719',
+            borderColor: '#242628',
+            boxShadow: 'none'
+          }}
+        >
+          <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#f8fafc] leading-tight">
             <span
-              className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+              className="w-2 h-2 rounded-full shrink-0"
               style={{
                 backgroundColor:
-                  THEME.nodes[hoveredNode.nodeType] ||
-                  (hoveredNode.tier === 0
-                    ? THEME.nodes.folder
-                    : hoveredNode.tier === 1
-                    ? THEME.nodes.file
-                    : THEME.nodes.function)
+                  hoveredNode.data?.risk === 'high'
+                    ? THEME.nodes.highRisk
+                    : hoveredNode.data?.risk === 'medium'
+                      ? THEME.nodes.mediumRisk
+                      : THEME.nodes[hoveredNode.data?.nodeType || hoveredNode.nodeType] || THEME.nodes.function
               }}
             />
             <span className="truncate">{hoveredNode.name}</span>
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 uppercase shrink-0">
-              {hoveredNode.nodeType}
+            <span className="text-[9px] text-[#64748b] uppercase ml-auto shrink-0">
+              {hoveredNode.data?.nodeType || hoveredNode.nodeType}
             </span>
           </div>
           {hoveredNode.data?.filePath && (
-            <div className="text-[10px] text-slate-400 truncate">
-              {hoveredNode.data.filePath}
+            <div className="font-mono text-[10px] text-[#64748b] truncate leading-tight">
+              {hoveredNode.data.filePath.replace(/\\/g, '/')}
             </div>
           )}
           {hoveredNode.data?.loc !== undefined && (
-            <div className="text-[10px] text-slate-500">
-              {hoveredNode.data.loc} Lines of Code
+            <div className="font-mono text-[10px] text-[#94a3b8]">
+              {hoveredNode.data.loc} LOC
+              {hoveredNode.data?.complexity ? ` · C:${hoveredNode.data.complexity}` : ''}
             </div>
           )}
-          <div className="text-[9px] text-cyan-400 mt-0.5 border-t border-slate-700/50 pt-1">
-            Click node to jump directly in VS Code
-          </div>
         </div>
       )}
 
-      {/* Spatial Minimap */}
+      {/* Exact 136x84 Zero-Text Spatial Radar Minimap */}
       {showMinimap && (
         <SpatialMinimap simDataRef={simDataRef} />
       )}
