@@ -26,7 +26,7 @@ export default function Home() {
       if (document.visibilityState === 'visible') {
         setCounterCycle(prev => prev + 1);
       }
-    }, 2000);
+    }, 5000);
     return () => clearInterval(interval);
   }, []);
   const [scrollOpacity, setScrollOpacity] = useState(1);
@@ -155,7 +155,7 @@ export default function Home() {
             {/* Minimalist Live Total Download Counter */}
             <div
               className="mt-5 sm:mt-7 flex flex-col items-center justify-center select-none pointer-events-auto"
-              title="Live total downloads across all Neuron releases (refreshes every 2s)"
+              title="Live total downloads across all Neuron releases (updates every 5s)"
             >
               <CountUp
                 key={counterCycle}

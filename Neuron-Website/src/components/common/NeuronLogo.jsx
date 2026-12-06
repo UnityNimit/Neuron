@@ -1,5 +1,3 @@
-import React from 'react';
-
 /**
  * Neuron IDE Official Vector Logo
  * Scalable SVG with full theme highlight color reactivity.

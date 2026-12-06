@@ -7,21 +7,66 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* ========================================================================= */
+/* THEME SYSTEM: DARK (DEFAULT) AND LIGHT VARIABLE DEFINITIONS              */
+/* ========================================================================= */
 :root,
 html.dark {
   --bg-app: #050505;
+  --bg-surface: #08090c;
+  --bg-card: #0b0c10;
+  --bg-card-hover: #12141a;
+  --bg-header: rgba(5, 5, 5, 0.90);
+  --bg-footer: #050505;
   --text-primary: #ededed;
-  --text-muted: #94a3b8;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --grid-line: rgba(128, 128, 128, 0.04);
   --btn-primary-bg: #ffffff;
-  --btn-primary-text: #000000;
+  --btn-primary-text: #050505;
+  --btn-primary-hover: #e2e8f0;
+  --input-bg: #0d0e12;
+  --input-border: rgba(255, 255, 255, 0.08);
+  --input-focus-border: #60a5fa;
+  --accent-color: #60a5fa;
+  --modal-bg: #0e0f13;
+  --pill-bg: #18191d;
+  --pill-btn-active: #2b2d35;
+  --pill-border: rgba(255, 255, 255, 0.08);
+  --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
 }
 
 html.light {
-  --bg-app: #f8fafc;
+  --bg-app: #eaedf0;
+  --bg-surface: #f4f6f8;
+  --bg-card: #f0f3f6;
+  --bg-card-hover: #e2e6eb;
+  --bg-header: rgba(234, 237, 240, 0.90);
+  --bg-footer: #e1e5e9;
   --text-primary: #0f172a;
+  --text-secondary: #475569;
   --text-muted: #64748b;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-hover: rgba(0, 0, 0, 0.16);
+  --border-strong: rgba(0, 0, 0, 0.24);
+  --grid-line: rgba(0, 0, 0, 0.04);
   --btn-primary-bg: #0f172a;
   --btn-primary-text: #ffffff;
+  --btn-primary-hover: #1e293b;
+  --input-bg: #f8fafc;
+  --input-border: rgba(0, 0, 0, 0.12);
+  --input-focus-border: #2563eb;
+  --accent-color: #1d4ed8;
+  --modal-bg: #f4f6f8;
+  --pill-bg: #dbe0e6;
+  --pill-btn-active: #ffffff;
+  --pill-border: rgba(0, 0, 0, 0.10);
+  --shadow-card: 0 4px 20px -2px rgba(0, 0, 0, 0.07);
+  color-scheme: light;
 }
 
 /* Hide native scrollbar across Chrome, Safari, Edge, Firefox while preserving smooth scrolling */
@@ -40,9 +85,23 @@ html {
   scrollbar-width: none;
   -ms-overflow-style: none;
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
-/* Super cool minimal scroll arrow animation (Pure arrow, no circle boundary) */
+body {
+  margin: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  transition: background-color 0.2s ease, color 0.2s ease;
+  overflow-x: hidden;
+  width: 100%;
+  min-height: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Minimal scroll arrow animation */
 @keyframes scrollArrowGlide {
   0% {
     opacity: 0.35;
@@ -78,13 +137,6 @@ html {
   animation: docsSearchFadeIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-body {
-  margin: 0;
-  background-color: #050505;
-  color: #EDEDED;
-  font-family: var(--font-sans);
-}
-
 /* Glowing download button in header */
 .header-download-glow {
   box-shadow: 0 0 16px rgba(59, 130, 246, 0.45), inset 0 0 8px rgba(255, 255, 255, 0.2);
@@ -94,6 +146,11 @@ body {
 .header-download-glow:hover {
   box-shadow: 0 0 24px rgba(59, 130, 246, 0.75), inset 0 0 10px rgba(255, 255, 255, 0.3);
   transform: translateY(-0.5px);
+}
+
+/* Brand logo theme inversion for crisp contrast */
+html.light .brand-logo {
+  filter: invert(1);
 }
 
 /* Official Neuron Desktop IDE Tab Card & Activity Button Styles */

@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/UnityNimit/Neuron/releases';
 const STORAGE_KEY = 'neuron_total_downloads_cache';
 const DEFAULT_BASELINE = 22;
-const POLL_INTERVAL_MS = 2000;
+const POLL_INTERVAL_MS = 5000;
 
 function readCachedTotal() {
   try {
