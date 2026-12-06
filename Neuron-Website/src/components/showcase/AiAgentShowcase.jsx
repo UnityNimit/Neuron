@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Sparkles, ChevronDown, ChevronRight, Check, Copy } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, Copy, ArrowUp, Cpu, FileCode2 } from 'lucide-react';
 import { ScrollWriteHeading } from '../ScrollReveal';
 
 const INITIAL_MESSAGES = [
@@ -33,7 +33,10 @@ export default function AiAgentShowcase() {
   const [isTypingAnimation, setIsTypingAnimation] = useState(false);
   const [options, setOptions] = useState([]);
   const [userInteracted, setUserInteracted] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+  const [selectedModel, setSelectedModel] = useState('Local AI');
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [expandedWorked, setExpandedWorked] = useState({});
   const [expandedThoughts, setExpandedThoughts] = useState({ 'msg-1': false });
 
   const messagesBoxRef = useRef(null);
@@ -68,16 +71,22 @@ export default function AiAgentShowcase() {
     };
   }, []);
 
-  const handleCopy = (code) => {
+  const handleCopy = (msgId, code) => {
     try {
-      navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    } catch (_) {}
+      navigator.clipboard?.writeText(code);
+      setCopiedId(msgId);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      // Clipboard write unavailable in headless preview
+    }
   };
 
   const toggleThought = (msgId) => {
     setExpandedThoughts(prev => ({ ...prev, [msgId]: !prev[msgId] }));
+  };
+
+  const toggleWorked = (msgId) => {
+    setExpandedWorked(prev => ({ ...prev, [msgId]: !prev[msgId] }));
   };
 
   // Stream assistant response character-by-character
@@ -269,38 +278,57 @@ export default function AiAgentShowcase() {
           />
         </div>
 
-        {/* RIGHT COLUMN: Clean Interactive Assistant Window matching AiChatView.jsx */}
+        {/* RIGHT COLUMN: Latest v1.2.0 Containerless Assistant Panel matching RightPanelContainer.jsx & AiChatView.jsx */}
         <div className="lg:col-span-7 w-full">
-          <div className="w-full bg-[#141516] border border-[#242628] rounded-2xl overflow-hidden shadow-2xl font-sans text-xs text-[#cbd5e1] flex flex-col h-[480px] sm:h-[500px] justify-between">
+          <div className="w-full bg-[#121314] border border-[#242628] rounded-xl overflow-hidden shadow-2xl font-sans text-xs text-[#e2e8f0] flex flex-col h-[500px] sm:h-[520px] relative">
             
-            {/* Header matching AiChatView.jsx */}
-            <div className="h-10 bg-[#191a1b] border-b border-[#242628] px-3.5 flex items-center justify-between select-none shrink-0">
-              <div className="flex items-center gap-2">
-                <Sparkles size={14} className="text-[#3b82f6]" />
-                <span className="text-xs font-mono font-medium text-white tracking-wide">AI</span>
-              </div>
+            {/* Header matching RightPanelContainer.jsx & ModelSelectorDropdown.jsx */}
+            <div className="h-8 bg-[#191a1b] border-b border-[#242628] px-3 flex items-center justify-between select-none shrink-0 relative z-20">
+              <span className="text-[11px] font-medium text-[#e2e8f0] tracking-tight">AI Agent</span>
               
-              <div className="flex items-center gap-2">
-                {/* Key Selector Dropdown badge */}
-                <div className="px-2 py-0.5 rounded-md bg-[#161719] border border-[#242628] text-[11px] font-mono text-[#94a3b8] flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6]" />
-                  <span>Primary Key</span>
-                  <ChevronDown size={11} className="opacity-60" />
-                </div>
+              {/* Containerless model selector */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setModelMenuOpen(prev => !prev)}
+                  className="flex items-center gap-1.5 text-[11px] font-mono text-[#94a3b8] hover:text-white transition-colors cursor-pointer py-0.5 px-1"
+                >
+                  <Cpu size={11} className="text-[#3b82f6]" />
+                  <span>{selectedModel}</span>
+                  <ChevronDown size={10} className="opacity-70" />
+                </button>
+                {modelMenuOpen && (
+                  <div
+                    className="absolute right-0 top-full mt-1 w-40 rounded-md border border-[#242628] bg-[#191a1b] shadow-xl py-1 z-30"
+                    onMouseLeave={() => setModelMenuOpen(false)}
+                  >
+                    {['Local AI', 'Gemini 2.5 Flash', 'Gemini 2.5 Pro'].map(model => (
+                      <button
+                        key={model}
+                        type="button"
+                        onClick={() => {
+                          setSelectedModel(model);
+                          setModelMenuOpen(false);
+                        }}
+                        className="w-full px-2.5 py-1 text-left text-[11px] font-mono flex items-center justify-between hover:bg-[#222426] cursor-pointer transition-colors"
+                        style={{ color: selectedModel === model ? '#3b82f6' : '#cbd5e1' }}
+                      >
+                        <span>{model}</span>
+                        {selectedModel === model && <Check size={10} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Messages Flow matching AiChatView.jsx */}
-            <div ref={messagesBoxRef} className="flex-1 p-4 sm:p-5 space-y-4 overflow-y-auto bg-[#141516] font-mono text-[12px] [&::-webkit-scrollbar]:w-1">
-              {messages.map(msg => {
+            {/* Containerless Messages Flow matching AiChatView.jsx */}
+            <div ref={messagesBoxRef} className="flex-1 px-4 pt-3.5 pb-28 space-y-4 overflow-y-auto bg-[#121314] text-[12px] [&::-webkit-scrollbar]:w-1">
+              {messages.map((msg, mIdx) => {
                 if (msg.sender === 'user') {
                   return (
-                    <div key={msg.id} className="flex flex-col items-end space-y-1">
-                      <div className="text-[10px] text-[#64748b] flex items-center gap-1.5 px-1">
-                        <span>You</span>
-                        <span>{msg.time}</span>
-                      </div>
-                      <div className="bg-[#282a2d] border border-[#242628] text-[#f8fafc] px-3.5 py-2 rounded-xl max-w-[85%] text-xs shadow-sm">
+                    <div key={msg.id} className="flex justify-end">
+                      <div className="bg-[#2a2c2e] text-[#f1f5f9] px-3.5 py-2 rounded-2xl max-w-[85%] text-[12px] leading-relaxed shadow-sm">
                         {msg.text}
                       </div>
                     </div>
@@ -309,157 +337,189 @@ export default function AiAgentShowcase() {
 
                 const currentText = msg.displayedText ?? msg.text ?? '';
                 const isThoughtOpen = expandedThoughts[msg.id] ?? false;
+                const isWorkedOpen = expandedWorked[msg.id] ?? false;
+                const workedSeconds = msg.refactor ? 2 : mIdx === 0 ? 1 : 2;
 
                 return (
-                  <div key={msg.id} className="flex flex-col items-start space-y-1.5 max-w-[95%]">
-                    <div className="text-[10px] text-[#64748b] flex items-center gap-1.5 px-1">
-                      <span>AI</span>
-                      <span className="opacity-50">{msg.time}</span>
-                    </div>
-
-                    <div className="bg-[#161719] border border-[#242628] rounded-xl p-3.5 text-xs space-y-2.5 shadow-sm text-[#cbd5e1] w-full">
-                      {/* Agentic Execution Steps */}
-                      {msg.steps && msg.steps.length > 0 && (
-                        <div className="flex flex-col gap-1 border-b border-[#242628] pb-2">
-                          {msg.steps.map((st, sIdx) => (
-                            <div key={sIdx} className="flex items-center gap-2 text-[11px]">
-                              <Check size={12} className="text-emerald-400 shrink-0" strokeWidth={2.5} />
-                              <span className="text-[#94a3b8]">{st.step}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Collapsible Thinking Process Accordion */}
-                      {msg.thought && (
-                        <div className="rounded-lg border border-[#242628] bg-[#141516] overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => toggleThought(msg.id)}
-                            className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] uppercase font-semibold text-[#94a3b8] hover:bg-[#222426] transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              {isThoughtOpen ? <ChevronDown size={11} className="shrink-0" /> : <ChevronRight size={11} className="shrink-0" />}
-                              <span>Thinking Process</span>
-                            </div>
-                            <span className="text-[9px] opacity-60">Thought trace</span>
-                          </button>
-                          {isThoughtOpen && (
-                            <div className="px-3 py-2 text-[11px] leading-relaxed border-t border-[#242628] text-[#94a3b8] whitespace-pre-wrap bg-[#121314]">
-                              {msg.thought}
-                            </div>
+                  <div key={msg.id} className="flex flex-col items-start space-y-2 w-full">
+                    {/* WorkedSummaryDrawer matching AiChatView.jsx */}
+                    {msg.steps && msg.steps.length > 0 && (
+                      <div className="w-full">
+                        <button
+                          type="button"
+                          onClick={() => toggleWorked(msg.id)}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#64748b] hover:text-[#cbd5e1] transition-colors cursor-pointer select-none"
+                        >
+                          {isWorkedOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                          <span>Worked for {workedSeconds}s</span>
+                          <span className="opacity-40">·</span>
+                          <span>Explored {msg.steps.length} checks</span>
+                          {msg.refactor && (
+                            <>
+                              <span className="opacity-40">·</span>
+                              <span className="text-[#94a3b8]">App.jsx</span>
+                              <span className="text-emerald-400">+4</span>
+                              <span className="text-rose-400">-2</span>
+                            </>
                           )}
-                        </div>
-                      )}
-
-                      {/* Rendered message body */}
-                      <div className="leading-relaxed text-[12px]">
-                        {msg.isDownload ? (
-                          <span className="flex items-center gap-1 flex-wrap text-[#cbd5e1]">
-                            {(() => {
-                              if (currentText.length <= PREFIX.length) {
-                                return <span>{currentText}</span>;
-                              }
-                              const linkText = currentText.slice(PREFIX.length);
-                              return (
-                                <>
-                                  <span>{PREFIX}</span>
-                                  <button
-                                    onClick={scrollToDownload}
-                                    className="text-[#3b82f6] underline hover:text-[#60a5fa] font-medium cursor-pointer transition-colors"
-                                  >
-                                    {linkText}
-                                  </button>
-                                </>
-                              );
-                            })()}
-                          </span>
-                        ) : (
-                          currentText
+                        </button>
+                        {isWorkedOpen && (
+                          <div className="mt-1.5 pl-3 border-l border-[#242628] space-y-1">
+                            {msg.steps.map((st, sIdx) => (
+                              <div key={sIdx} className="flex items-center gap-2 text-[11px] font-mono">
+                                <Check size={11} className="text-emerald-400 shrink-0" strokeWidth={2.5} />
+                                <span className="text-[#94a3b8]">{st.step}</span>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
+                    )}
 
-                      {/* Interactive Refactor Card */}
-                      {msg.refactor && (
-                        <div className="rounded-xl border border-[#3b82f6] p-3 flex flex-col gap-2 bg-[#141516] shadow-sm mt-1">
-                          <div className="flex items-center justify-between border-b border-[#242628] pb-1.5">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] font-semibold text-white">Proposed Code Refactor</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono border border-[#242628] bg-[#161719] text-[#cbd5e1]">
-                                @{msg.refactor.filePath}
-                              </span>
-                            </div>
-                            <span className="text-[10px] font-mono text-emerald-400 font-medium flex items-center gap-1">
-                              <Check size={11} /> Applied
-                            </span>
+                    {/* Collapsible Thinking Process Accordion (matches containerless IDE trace) */}
+                    {msg.thought && (
+                      <div className="w-full border border-[#242628] bg-[#161719]/50 rounded-md overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleThought(msg.id)}
+                          className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#94a3b8] hover:bg-[#1e2022] transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {isThoughtOpen ? <ChevronDown size={11} className="shrink-0" /> : <ChevronRight size={11} className="shrink-0" />}
+                            <span>Thinking Process</span>
                           </div>
+                          <span className="text-[9px] text-[#64748b]">Thought trace</span>
+                        </button>
+                        {isThoughtOpen && (
+                          <div className="px-3 py-2 text-[11px] font-mono leading-relaxed border-t border-[#242628] text-[#94a3b8] whitespace-pre-wrap bg-[#121314]">
+                            {msg.thought}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                          <div className="p-2 rounded text-[11px] font-mono leading-tight whitespace-pre border border-[#242628] bg-[#161719] text-[#94a3b8] overflow-x-auto relative group">
-                            {msg.refactor.code}
+                    {/* Containerless Rendered Response Text */}
+                    <div className="leading-[1.6] text-[12.5px] text-[#e2e8f0]">
+                      {msg.isDownload ? (
+                        <span className="flex items-center gap-1 flex-wrap text-[#cbd5e1]">
+                          {(() => {
+                            if (currentText.length <= PREFIX.length) {
+                              return <span>{currentText}</span>;
+                            }
+                            const linkText = currentText.slice(PREFIX.length);
+                            return (
+                              <>
+                                <span>{PREFIX}</span>
+                                <button
+                                  type="button"
+                                  onClick={scrollToDownload}
+                                  className="text-[#3b82f6] underline hover:text-[#60a5fa] font-medium cursor-pointer transition-colors"
+                                >
+                                  {linkText}
+                                </button>
+                              </>
+                            );
+                          })()}
+                        </span>
+                      ) : (
+                        currentText
+                      )}
+                    </div>
+
+                    {/* Clean Diff / Applied Refactor Block */}
+                    {msg.refactor && (
+                      <div className="w-full border border-[#242628] bg-[#161719] rounded-lg overflow-hidden mt-1">
+                        <div className="px-3 py-1.5 border-b border-[#242628] bg-[#191a1b] flex items-center justify-between">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileCode2 size={11} className="text-[#3b82f6] shrink-0" />
+                            <span className="text-[11px] font-mono text-[#cbd5e1] truncate">
+                              {msg.refactor.filePath}
+                            </span>
+                            <span className="text-[10px] font-mono text-emerald-400">+4</span>
+                            <span className="text-[10px] font-mono text-rose-400">-2</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                              <Check size={10} /> Applied
+                            </span>
                             <button
                               type="button"
-                              onClick={() => handleCopy(msg.refactor.code)}
-                              className="absolute top-1.5 right-1.5 p-1 rounded bg-[#222426] hover:text-white text-[#94a3b8] transition-colors cursor-pointer"
-                              title="Copy code"
+                              onClick={() => handleCopy(msg.id, msg.refactor.code)}
+                              className="p-1 rounded hover:bg-[#242628] text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
+                              title="Copy patch"
                             >
-                              <Copy size={11} />
+                              {copiedId === msg.id ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
                             </button>
                           </div>
                         </div>
-                      )}
-                    </div>
+                        <pre className="px-3 py-2 text-[11px] font-mono leading-relaxed text-[#94a3b8] bg-[#121314] overflow-x-auto">
+                          {msg.refactor.code}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
 
-            {/* Context bar matching AiChatView.jsx */}
-            <div className="px-3.5 py-1.5 border-t border-[#242628] bg-[#191a1b] flex items-center justify-between text-[10px] font-mono text-[#64748b] select-none shrink-0">
-              <div className="flex items-center gap-1.5">
-                <span>Context:</span>
-                <span className="px-1.5 py-0.2 rounded border border-[#242628] bg-[#161719] text-[#cbd5e1]">
-                  @App.jsx
-                </span>
-              </div>
-              <span className="opacity-60">Attached</span>
-            </div>
+            {/* Gradient-Faded Floating Bottom Input matching AiChatView.jsx */}
+            <div
+              className="absolute bottom-0 left-0 right-0 px-3.5 pt-6 pb-3 flex flex-col gap-2 z-10 pointer-events-none"
+              style={{
+                background: 'linear-gradient(to top, #121314 58%, transparent 100%)',
+              }}
+            >
+              {/* Minimalist Suggested Option Chips */}
+              {options.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 select-none pointer-events-auto">
+                  {options.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectOption(opt.label)}
+                      className="px-2.5 py-1 rounded-full bg-[#191a1b] hover:bg-[#222426] border border-[#242628] text-[10.5px] font-mono text-[#94a3b8] hover:text-white transition-all cursor-pointer flex items-center gap-1 active:scale-[0.98]"
+                    >
+                      <span>{opt.label}</span>
+                      <span className="text-[#3b82f6]">→</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
-            {/* Suggested Option Chips */}
-            {options.length > 0 && (
-              <div className="px-3 py-2 bg-[#161719] border-t border-[#242628] flex flex-wrap gap-1.5 select-none shrink-0 transition-opacity duration-300">
-                {options.map((opt) => (
+              {/* Floating Input Container with @App.jsx context & circular ArrowUp send button */}
+              <form
+                onSubmit={handleSendMessage}
+                className="pointer-events-auto bg-[#191a1b] border border-[#242628] focus-within:border-[#3b82f6]/60 rounded-xl px-3 py-2 shadow-xl transition-colors flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#64748b]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-[#121314] border border-[#242628] text-[#94a3b8]">
+                      @App.jsx
+                    </span>
+                    <span className="opacity-60">Active AST context</span>
+                  </div>
+                  <span className="opacity-50">Enter to send</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={inputValue}
+                    onChange={handleInputChange}
+                    placeholder="Ask AI or request refactor..."
+                    className="w-full bg-transparent text-[12px] text-white placeholder-[#64748b] focus:outline-none font-sans"
+                  />
                   <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSelectOption(opt.label)}
-                    className="px-2.5 py-1 rounded-md bg-[#1e2022] hover:bg-[#282a2d] border border-[#242628] text-[11px] font-mono text-[#cbd5e1] hover:text-white transition-all cursor-pointer flex items-center gap-1.5 active:scale-[0.98]"
+                    type="submit"
+                    disabled={isTypingAnimation}
+                    title="Send prompt"
+                    className="w-7 h-7 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
-                    <span>{opt.label}</span>
-                    <span className="text-[#3b82f6]">→</span>
+                    <ArrowUp size={13} strokeWidth={2.5} />
                   </button>
-                ))}
-              </div>
-            )}
-
-            {/* Chat Input matching AiChatView.jsx */}
-            <form onSubmit={handleSendMessage} className="p-3 bg-[#191a1b] border-t border-[#242628] shrink-0">
-              <div className="flex items-center gap-2 bg-[#141516] border border-[#242628] rounded-xl px-3 py-2 focus-within:border-[#3b82f6] transition-colors">
-                <input
-                  type="text"
-                  value={inputValue}
-                  onChange={handleInputChange}
-                  placeholder="Ask AI or request refactor (Enter to send)..."
-                  className="w-full bg-transparent text-xs text-white placeholder-[#64748b] focus:outline-none font-mono"
-                />
-                <button
-                  type="submit"
-                  disabled={isTypingAnimation}
-                  className="px-3 py-1.5 rounded-lg bg-[#3b82f6] hover:bg-[#2563eb] text-white font-mono text-xs font-semibold cursor-pointer shrink-0 transition-colors"
-                >
-                  Send
-                </button>
-              </div>
-            </form>
+                </div>
+              </form>
+            </div>
 
           </div>
         </div>

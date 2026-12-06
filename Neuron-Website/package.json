@@ -15,6 +15,7 @@
     "d3-polygon": "^3.0.1",
     "gsap": "^3.15.0",
     "lucide-react": "^1.31.0",
+    "motion": "^15.0.1",
     "ogl": "^1.0.11",
     "pixi-viewport": "^6.0.3",
     "pixi.js": "^8.21.0",

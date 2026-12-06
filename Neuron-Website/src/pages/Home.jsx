@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { ChevronDown } from 'lucide-react';
 import PixelBlast from '../components/PixelBlast';
 import ScrambledText from '../components/ScrambledText';
+import CountUp from '../components/CountUp';
 import Footer from '../components/Footer';
 import NeuronHeroEngine from '../components/graph/NeuronHeroEngine';
 import SpatialSnippetsShowcase from '../components/showcase/SpatialSnippetsShowcase';
@@ -10,10 +11,24 @@ import NeuronThemeShowcase from '../components/showcase/NeuronThemeShowcase';
 import { ScrollReveal, ScrollWriteHeading } from '../components/ScrollReveal';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { useDownloadCount } from '../hooks/useDownloadCount';
+
+const WINDOWS_DOWNLOAD_URL = 'https://github.com/UnityNimit/Neuron/releases/download/v1.2.0/Neuron_1.2.0_x64-setup.exe';
 
 export default function Home() {
   const { t } = useLanguage();
   const { isDark } = useTheme();
+  const { totalDownloads, registerDownloadClick } = useDownloadCount();
+  const [counterCycle, setCounterCycle] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setCounterCycle(prev => prev + 1);
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, []);
   const [scrollOpacity, setScrollOpacity] = useState(1);
 
   useEffect(() => {
@@ -110,8 +125,9 @@ export default function Home() {
             <div id="download-hero" className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full max-w-2xl pointer-events-auto">
               {/* Windows: Active */}
               <a 
-                href="https://github.com/UnityNimit/Neuron/releases/download/v1.0.0/Neuron_1.0.0_x64-setup.exe"
-                download="Neuron-Setup.exe"
+                href={WINDOWS_DOWNLOAD_URL}
+                download="Neuron_1.2.0_x64-setup.exe"
+                onClick={registerDownloadClick}
                 className="h-8 px-4 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] font-semibold text-xs hover:opacity-90 transition-all inline-flex items-center justify-center cursor-pointer active:scale-[0.98] shadow-sm shrink-0"
               >
                 <span>{t('hero.downloadWindows', 'Download for Windows')}</span>
@@ -134,6 +150,34 @@ export default function Home() {
                 <span>{t('hero.downloadLinux', 'Download for Linux')}</span>
                 
               </button>
+            </div>
+
+            {/* Minimalist Live Total Download Counter */}
+            <div
+              className="mt-5 sm:mt-7 flex flex-col items-center justify-center select-none pointer-events-auto"
+              title="Live total downloads across all Neuron releases (refreshes every 2s)"
+            >
+              <CountUp
+                key={counterCycle}
+                from={0}
+                to={totalDownloads}
+                mode="count"
+                easing="easeOut"
+                format="standard"
+                separator=","
+                prefix=""
+                suffix="+"
+                direction="up"
+                duration={0.9}
+                delay={0}
+                trigger="load"
+                replayOnHover
+                className="count-up-text font-sans text-[var(--text-primary)] tracking-tight leading-none tabular-nums"
+                style={{ fontSize: 'clamp(2.75rem, 5vw, 4rem)', fontWeight: 700 }}
+              />
+              <span className="mt-1.5 text-[11px] font-mono uppercase tracking-[0.2em] text-[var(--text-muted)]">
+                total downloads
+              </span>
             </div>
           </div>
 
@@ -215,8 +259,9 @@ export default function Home() {
               <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 max-w-2xl mx-auto">
                 {/* Windows: Active */}
                 <a 
-                  href="https://github.com/UnityNimit/Neuron/releases/download/v1.0.0/Neuron_1.0.0_x64-setup.exe"
-                  download="Neuron-Setup.exe"
+                  href={WINDOWS_DOWNLOAD_URL}
+                  download="Neuron_1.2.0_x64-setup.exe"
+                  onClick={registerDownloadClick}
                   className="h-8 px-4 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] font-semibold text-xs hover:opacity-90 transition-all inline-flex items-center justify-center cursor-pointer active:scale-[0.98] shadow-sm shrink-0"
                 >
                   <span>{t('hero.downloadWindows', 'Download for Windows')}</span>

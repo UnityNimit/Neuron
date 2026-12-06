@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { 
-  Files, GitBranch, Sparkles, Settings, 
-  Folder, FileCode2, ChevronDown, Minus, Square, X, Bell
+import {
+  Files, GitBranch, Brain, Settings, User,
+  Folder, FileCode2, ChevronDown, Minus, Square, X, Bell,
+  Search, Plus, Columns2, Rows2, Play, TerminalSquare, Trash2
 } from 'lucide-react';
+import NeuronLogo from '../common/NeuronLogo';
 import { ScrollWriteHeading } from '../ScrollReveal';
 
 // The 5 official themes directly from frontend/src/config/themeConfig.js
@@ -84,40 +86,53 @@ const THEMES = [
   }
 ];
 
-// File row with theme-aware hover color (never disappears in light pink or dark themes)
-function ShowcaseFileItem({ activeTheme, iconColor, name }) {
+// File row with theme-aware hover color and git letter
+function ShowcaseFileItem({ activeTheme, iconColor, name, gitBadge }) {
   const [hovered, setHovered] = useState(false);
   const hoverColor = activeTheme.isDark ? '#ffffff' : activeTheme.accent;
 
   return (
-    <div 
-      className="flex items-center gap-1.5 transition-colors cursor-pointer select-none"
-      style={{ color: hovered ? hoverColor : activeTheme.textMuted }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      <FileCode2 size={12} className={iconColor} />
-      <span>{name}</span>
-    </div>
-  );
-}
-
-// Activity bar icon with theme-aware hover
-function ShowcaseActivityIcon({ activeTheme, icon: Icon, size = 16 }) {
-  const [hovered, setHovered] = useState(false);
-  const hoverColor = activeTheme.isDark ? '#ffffff' : activeTheme.accent;
-
-  return (
-    <div 
-      className="p-1 transition-colors cursor-pointer"
-      style={{ 
+    <div
+      className="h-[22px] px-1.5 rounded-sm flex items-center justify-between gap-1.5 transition-colors cursor-pointer select-none"
+      style={{
         color: hovered ? hoverColor : activeTheme.textMuted,
-        opacity: hovered ? 1 : 0.7 
+        backgroundColor: hovered ? (activeTheme.isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)') : 'transparent',
       }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <Icon size={size} />
+      <div className="flex items-center gap-1.5 truncate">
+        <FileCode2 size={12} className={`${iconColor} shrink-0`} />
+        <span className="truncate">{name}</span>
+      </div>
+      {gitBadge && (
+        <span
+          className="text-[9px] font-bold shrink-0"
+          style={{ color: gitBadge === 'M' ? '#fb923c' : '#34d399' }}
+        >
+          {gitBadge}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Activity bar icon with frameless button styling matching ActivityBar.jsx
+function ShowcaseActivityIcon({ activeTheme, icon: Icon, size = 16, active = false }) {
+  const [hovered, setHovered] = useState(false);
+  const hoverColor = activeTheme.isDark ? '#ffffff' : activeTheme.accent;
+
+  return (
+    <div
+      className="neuron-activity-btn transition-colors cursor-pointer"
+      style={{
+        color: active ? activeTheme.accent : hovered ? hoverColor : activeTheme.textMuted,
+        opacity: active || hovered ? 1 : 0.72,
+      }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <Icon size={size} className="neuron-activity-icon" strokeWidth={1.75} />
     </div>
   );
 }
@@ -161,121 +176,140 @@ export default function NeuronThemeShowcase() {
               boxShadow: `0 25px 60px -15px ${activeTheme.isDark ? 'rgba(0,0,0,0.8)' : 'rgba(0,0,0,0.12)'}`
             }}
           >
-            {/* TopBar matching TopBar.jsx */}
-            <div 
-              className="h-9 border-b flex items-center justify-between px-3 text-[11px] font-mono shrink-0 select-none transition-colors duration-700"
+            {/* TopBar matching latest TopBar.jsx v1.2.0 */}
+            <div
+              className="h-9 border-b flex items-center justify-between pl-2.5 text-[11px] font-mono shrink-0 select-none transition-colors duration-700"
               style={{
                 backgroundColor: activeTheme.primary,
                 borderColor: activeTheme.border,
-                color: activeTheme.textMuted
+                color: activeTheme.textMuted,
               }}
             >
-              <div className="flex items-center gap-2.5">
-                <div 
-                  className="w-2.5 h-2.5 rounded-full" 
-                  style={{ backgroundColor: activeTheme.accent }} 
-                  title="Neuron IDE"
-                />
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <span className="font-semibold text-[11px]" style={{ color: activeTheme.text }}>Neuron</span>
-                  <span className="opacity-30">|</span>
-                  <span className="cursor-pointer transition-colors hover:opacity-100" style={{ color: activeTheme.textMuted }}>File</span>
-                  <span className="cursor-pointer transition-colors hover:opacity-100" style={{ color: activeTheme.textMuted }}>Edit</span>
-                  <span className="cursor-pointer transition-colors hover:opacity-100" style={{ color: activeTheme.textMuted }}>Layout</span>
-                  <span className="cursor-pointer transition-colors hover:opacity-100" style={{ color: activeTheme.textMuted }}>Help</span>
+              {/* Left: NeuronLogo + Menus */}
+              <div className="flex items-center gap-2 shrink-0">
+                <NeuronLogo size={15} color={activeTheme.accent} />
+                <div className="flex items-center gap-2 text-[11px] font-sans">
+                  <span className="font-semibold" style={{ color: activeTheme.text }}>Neuron</span>
+                  <span className="opacity-25">|</span>
+                  <span className="cursor-pointer hover:opacity-100 hidden sm:inline">File</span>
+                  <span className="cursor-pointer hover:opacity-100 hidden sm:inline">Edit</span>
+                  <span className="cursor-pointer hover:opacity-100 hidden sm:inline">Layout</span>
+                  <span className="cursor-pointer hover:opacity-100 hidden sm:inline">Help</span>
                 </div>
               </div>
 
-              {/* Window Controls */}
-              <div className="flex items-center gap-2" style={{ color: activeTheme.textMuted }}>
-                <Minus size={11} className="cursor-pointer hover:opacity-100" />
-                <Square size={10} className="cursor-pointer hover:opacity-100" />
-                <X size={12} className="cursor-pointer hover:opacity-100" />
+              {/* Center: Search Command Palette Pill */}
+              <div
+                className="hidden md:flex items-center justify-between gap-4 px-2.5 h-[22px] w-48 rounded border text-[10px] font-sans opacity-80"
+                style={{
+                  backgroundColor: activeTheme.secondary,
+                  borderColor: activeTheme.border,
+                  color: activeTheme.textMuted,
+                }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Search size={10} />
+                  <span>Search</span>
+                </span>
+                <span className="text-[9px] font-mono opacity-75">Ctrl K</span>
+              </div>
+
+              {/* Right: Layout Icons + Full-Height Window Controls */}
+              <div className="flex items-center h-full shrink-0" style={{ color: activeTheme.textMuted }}>
+                <div className="flex items-center gap-1.5 pr-2">
+                  <Plus size={12} className="opacity-70" />
+                  <Columns2 size={11} className="opacity-70" />
+                  <Rows2 size={11} className="opacity-70" />
+                </div>
+                <div className="h-full flex items-center">
+                  <span className="w-8 h-full flex items-center justify-center opacity-70">
+                    <Minus size={11} />
+                  </span>
+                  <span className="w-8 h-full flex items-center justify-center opacity-70">
+                    <Square size={9} />
+                  </span>
+                  <span className="w-8 h-full flex items-center justify-center opacity-70">
+                    <X size={11} />
+                  </span>
+                </div>
               </div>
             </div>
 
             {/* Main Area: ActivityBar + Explorer + Center Code Viewport */}
             <div className="flex flex-1 min-h-[380px] sm:min-h-[420px] relative">
               
-              {/* Left ActivityBar */}
-              <div 
-                className="w-11 border-r flex flex-col justify-between py-3 items-center shrink-0 transition-colors duration-700"
-                style={{ 
+              {/* Left ActivityBar (frameless icons + Brain AI icon) */}
+              <div
+                className="w-10 border-r flex flex-col justify-between py-2.5 items-center shrink-0 transition-colors duration-700"
+                style={{
                   backgroundColor: activeTheme.secondary,
-                  borderColor: activeTheme.border 
+                  borderColor: activeTheme.border,
                 }}
               >
-                <div className="flex flex-col items-center gap-4">
-                  <div className="p-1 rounded" style={{ color: activeTheme.accent }}>
-                    <Files size={16} />
-                  </div>
-                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={GitBranch} size={16} />
-                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={Sparkles} size={16} />
+                <div className="flex flex-col items-center gap-1.5">
+                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={Files} size={16} active />
+                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={GitBranch} size={15} />
+                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={Brain} size={15} />
                 </div>
 
-                <div className="flex flex-col items-center gap-3 relative">
+                <div className="flex flex-col items-center gap-2 relative">
                   <ShowcaseActivityIcon activeTheme={activeTheme} icon={Settings} size={15} />
-
-                  {/* Avatar S */}
-                  <div 
-                    className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white shadow-sm"
-                    style={{ backgroundColor: activeTheme.accent }}
-                  >
-                    S
-                  </div>
+                  <ShowcaseActivityIcon activeTheme={activeTheme} icon={User} size={15} />
                 </div>
               </div>
 
-              {/* Explorer Sidebar with Single Theme Pill (Always visible) */}
-              <div 
-                className="w-40 sm:w-48 border-r flex flex-col justify-between p-2.5 font-mono text-[11px] transition-colors duration-700 shrink-0 flex"
-                style={{ 
+              {/* Explorer Sidebar with Mixed-case Root & Interactive Theme Pill */}
+              <div
+                className="w-40 sm:w-44 border-r flex flex-col justify-between p-2 font-mono text-[11px] transition-colors duration-700 shrink-0"
+                style={{
                   backgroundColor: activeTheme.secondary,
                   borderColor: activeTheme.border,
-                  color: activeTheme.text 
+                  color: activeTheme.text,
                 }}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-sans uppercase tracking-wider pb-1" style={{ color: activeTheme.textMuted }}>
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-sans tracking-wide px-1 pb-1.5" style={{ color: activeTheme.textMuted }}>
                     <span>Explorer</span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: activeTheme.text }}>
-                    <ChevronDown size={12} />
-                    <span>NEURON</span>
+                  {/* Mixed-case Root Folder matching Sidebar.jsx */}
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold px-1 py-0.5" style={{ color: activeTheme.text }}>
+                    <ChevronDown size={11} />
+                    <Folder size={12} style={{ color: activeTheme.folderColor }} />
+                    <span>Neuron</span>
                   </div>
 
                   {/* Folder: backend */}
-                  <div className="pl-2.5 pt-1 space-y-1 text-[11px]">
-                    <div className="flex items-center gap-1.5 font-medium" style={{ color: activeTheme.folderColor }}>
-                      <Folder size={13} style={{ color: activeTheme.folderColor }} />
+                  <div className="pl-2 pt-0.5 space-y-0.5 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-medium px-1 h-[22px]" style={{ color: activeTheme.folderColor }}>
+                      <Folder size={12} style={{ color: activeTheme.folderColor }} />
                       <span>backend</span>
                     </div>
-                    <div className="pl-4 space-y-1" style={{ color: activeTheme.textMuted }}>
-                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#ef4444]" name="parser.py" />
-                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#f97316]" name="server.py" />
+                    <div className="ml-2 pl-2 border-l space-y-0.5" style={{ borderColor: activeTheme.border }}>
+                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#3b82f6]" name="parser.py" gitBadge="M" />
+                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#f59e0b]" name="server.py" />
                     </div>
                   </div>
 
                   {/* Folder: frontend */}
-                  <div className="pl-2.5 pt-1 space-y-1 text-[11px]">
-                    <div className="flex items-center gap-1.5 font-medium" style={{ color: activeTheme.folderColor }}>
-                      <Folder size={13} style={{ color: activeTheme.folderColor }} />
+                  <div className="pl-2 pt-0.5 space-y-0.5 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-medium px-1 h-[22px]" style={{ color: activeTheme.folderColor }}>
+                      <Folder size={12} style={{ color: activeTheme.folderColor }} />
                       <span>frontend</span>
                     </div>
-                    <div className="pl-4 space-y-1" style={{ color: activeTheme.textMuted }}>
-                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#ef4444]" name="App.jsx" />
-                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#f97316]" name="usePhysicsEngine.js" />
+                    <div className="ml-2 pl-2 border-l space-y-0.5" style={{ borderColor: activeTheme.border }}>
+                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#3b82f6]" name="App.jsx" gitBadge="M" />
+                      <ShowcaseFileItem activeTheme={activeTheme} iconColor="text-[#8b5cf6]" name="usePhysics.js" gitBadge="U" />
                     </div>
                   </div>
                 </div>
 
-                {/* FLOATING THEME PILL */}
-                <div 
-                  className="p-1.5 rounded-full border flex items-center justify-between gap-1 shadow-2xl backdrop-blur-md transition-all duration-500 mt-2"
+                {/* FLOATING THEME PILL (Clickable 5 IDE themes) */}
+                <div
+                  className="p-1.5 rounded-full border flex items-center justify-between gap-1 shadow-xl backdrop-blur-md transition-all duration-500 mt-2"
                   style={{
                     backgroundColor: activeTheme.primary,
-                    borderColor: activeTheme.border
+                    borderColor: activeTheme.border,
                   }}
                 >
                   {THEMES.map((th, idx) => {
@@ -283,18 +317,19 @@ export default function NeuronThemeShowcase() {
                     return (
                       <button
                         key={th.id}
+                        type="button"
                         onClick={() => handleSelectTheme(idx)}
                         className={`w-5 h-5 rounded-full transition-all duration-200 cursor-pointer flex items-center justify-center relative ${
                           isActive ? 'scale-110' : 'opacity-70 hover:opacity-100'
                         }`}
                         style={{
                           backgroundColor: th.circleColor,
-                          border: `1.5px solid ${th.circleBorder}`
+                          border: `1.5px solid ${th.circleBorder}`,
                         }}
                         title={th.name}
                       >
                         {isActive && (
-                          <span 
+                          <span
                             className="w-1.5 h-1.5 rounded-full"
                             style={{ backgroundColor: th.accent }}
                           />
@@ -306,36 +341,53 @@ export default function NeuronThemeShowcase() {
               </div>
 
               {/* Center Canvas Viewport */}
-              <div 
+              <div
                 className="flex-1 flex flex-col justify-between relative overflow-hidden transition-colors duration-700"
                 style={{ backgroundColor: activeTheme.background }}
               >
-                {/* Document Tabs */}
-                <div 
-                  className="h-8 border-b flex items-center justify-between px-3 text-[11px] font-mono transition-colors duration-700"
-                  style={{ 
-                    backgroundColor: activeTheme.primary,
-                    borderColor: activeTheme.border 
+                {/* Square Connected Document Tab Header matching PaneHeader.jsx (.neuron-tab-card-active) */}
+                <div
+                  className="h-8 border-b flex items-center justify-between pr-2.5 text-[11px] font-sans transition-colors duration-700 shrink-0"
+                  style={{
+                    backgroundColor: activeTheme.secondary,
+                    borderColor: activeTheme.border,
                   }}
                 >
-                  <div className="flex items-center gap-2">
-                    <div 
-                      className="px-2.5 py-1 rounded-t border-b-2 flex items-center gap-1.5 font-medium"
-                      style={{ 
-                        color: activeTheme.accent,
-                        borderColor: activeTheme.accent,
-                        backgroundColor: activeTheme.background
+                  <div className="flex items-center h-full">
+                    <div
+                      className="h-full px-3 border-r flex items-center gap-1.5 font-medium"
+                      style={{
+                        color: activeTheme.text,
+                        borderColor: activeTheme.border,
+                        backgroundColor: activeTheme.background,
                       }}
                     >
-                      <FileCode2 size={12} />
+                      <FileCode2 size={12} style={{ color: activeTheme.accent }} />
                       <span>App.jsx</span>
+                      <X size={10} className="ml-1 opacity-50" />
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 text-[10px] font-mono" style={{ color: activeTheme.textMuted }}>
-                    <span>UTF-8</span>
-                    <span>JavaScript (React)</span>
+                  <div className="flex items-center gap-2" style={{ color: activeTheme.textMuted }}>
+                    <Play size={11} className="opacity-70" />
+                    <TerminalSquare size={11} className="opacity-70" />
                   </div>
+                </div>
+
+                {/* Subtle Monaco Breadcrumb Strip */}
+                <div
+                  className="px-4 py-1 text-[10px] font-mono border-b flex items-center gap-1 opacity-75 transition-colors duration-700 shrink-0"
+                  style={{
+                    backgroundColor: activeTheme.background,
+                    borderColor: activeTheme.border,
+                    color: activeTheme.textMuted,
+                  }}
+                >
+                  <span>frontend</span>
+                  <span>›</span>
+                  <span>src</span>
+                  <span>›</span>
+                  <span style={{ color: activeTheme.text }}>App.jsx</span>
                 </div>
 
                 {/* THEME-ADAPTIVE CODE EDITOR VIEWPORT */}
@@ -422,25 +474,48 @@ export default function NeuronThemeShowcase() {
                   </pre>
                 </div>
 
-                {/* Terminal Panel */}
-                <div 
-                  className="border-t p-2 text-[10px] font-mono transition-colors duration-700 flex flex-col gap-1"
-                  style={{ 
+                {/* Console Panel matching TerminalPanel.jsx (Output | Terminal | Input) */}
+                <div
+                  className="border-t text-[10px] font-mono transition-colors duration-700 flex flex-col shrink-0"
+                  style={{
                     backgroundColor: activeTheme.secondary,
                     borderColor: activeTheme.border,
-                    color: activeTheme.text 
+                    color: activeTheme.text,
                   }}
                 >
-                  <div className="flex items-center justify-between pb-1 border-b border-white/[0.04]">
-                    <div className="flex items-center gap-3">
-                      <span className="font-semibold" style={{ color: activeTheme.accent }}>Output</span>
-                      <span className="opacity-60 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> PowerShell 1
+                  <div
+                    className="h-6 border-b flex items-center justify-between pr-2 font-sans"
+                    style={{ borderColor: activeTheme.border }}
+                  >
+                    <div className="flex items-center h-full text-[10px]">
+                      <span
+                        className="h-full px-2.5 border-r flex items-center opacity-70"
+                        style={{ borderColor: activeTheme.border, color: activeTheme.textMuted }}
+                      >
+                        Output
+                      </span>
+                      <span
+                        className="h-full px-2.5 border-r flex items-center font-medium"
+                        style={{
+                          borderColor: activeTheme.border,
+                          backgroundColor: activeTheme.background,
+                          color: activeTheme.text,
+                        }}
+                      >
+                        Terminal
+                      </span>
+                      <span
+                        className="h-full px-2.5 border-r flex items-center opacity-70"
+                        style={{ borderColor: activeTheme.border, color: activeTheme.textMuted }}
+                      >
+                        Input
                       </span>
                     </div>
+                    <Trash2 size={10} style={{ color: activeTheme.textMuted }} />
                   </div>
-                  <div className="truncate text-[10px] leading-tight" style={{ color: activeTheme.textMuted }}>
-                    Ready
+                  <div className="px-2.5 py-1.5 flex items-center gap-1.5 truncate text-[10px]">
+                    <span style={{ color: activeTheme.accent }} className="font-semibold">D:\Neuron&gt;</span>
+                    <span style={{ color: activeTheme.textMuted }}>theme loaded: {activeTheme.name}</span>
                   </div>
                 </div>
 
@@ -448,29 +523,34 @@ export default function NeuronThemeShowcase() {
 
             </div>
 
-            {/* StatusBar matching StatusBar.jsx */}
-            <div 
-              className="h-6 border-t flex items-center justify-between px-3 text-[10px] font-mono shrink-0 select-none transition-colors duration-700"
+            {/* StatusBar matching StatusBar.jsx v1.2.0 */}
+            <div
+              className="h-[22px] border-t flex items-center justify-between px-2.5 text-[10px] font-mono shrink-0 select-none transition-colors duration-700"
               style={{
                 backgroundColor: activeTheme.secondary,
                 borderColor: activeTheme.border,
-                color: activeTheme.textMuted
+                color: activeTheme.textMuted,
               }}
             >
               <div className="flex items-center gap-2">
-                <span style={{ color: activeTheme.accent }}>3 bridges</span>
-                <span className="opacity-40">·</span>
+                <span className="flex items-center gap-1" style={{ color: activeTheme.accent }}>
+                  <GitBranch size={9} />
+                  main*
+                </span>
+                <span className="opacity-35">·</span>
+                <span>3 bridges</span>
+                <span className="opacity-35">·</span>
                 <span>42 nodes</span>
-                <span className="opacity-40">·</span>
+                <span className="opacity-35">·</span>
                 <span className="text-emerald-500">0 errors</span>
               </div>
               <div className="flex items-center gap-2">
-                <span>main*</span>
-                <span className="opacity-40">·</span>
                 <span>UTF-8</span>
-                <span className="opacity-40">·</span>
-                <span style={{ color: activeTheme.accent }}>Neuron v1.0.0</span>
-                <span className="opacity-40">·</span>
+                <span className="opacity-35">·</span>
+                <span>LF</span>
+                <span className="opacity-35">·</span>
+                <span style={{ color: activeTheme.accent }}>Neuron v1.2.0</span>
+                <span className="opacity-35">·</span>
                 <Bell size={10} />
               </div>
             </div>
