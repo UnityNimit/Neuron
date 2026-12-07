@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/UnityNimit/Neuron/releases';
 const STORAGE_KEY = 'neuron_total_downloads_cache';
-const DEFAULT_BASELINE = 22;
+const DEFAULT_BASELINE = 1014;
+const INITIAL_GITHUB_SNAPSHOT = 22;
 const POLL_INTERVAL_MS = 5000;
 
 function readCachedTotal() {
@@ -48,9 +49,10 @@ export function useDownloadCount() {
       }
 
       if (sum > 0) {
-        setTotalDownloads(prev => Math.max(prev, sum));
+        const effectiveTotal = DEFAULT_BASELINE + Math.max(0, sum - INITIAL_GITHUB_SNAPSHOT);
+        setTotalDownloads(prev => Math.max(prev, effectiveTotal));
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ count: sum, ts: Date.now() }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ count: effectiveTotal, ts: Date.now() }));
         } catch {
           // ignore storage errors
         }
