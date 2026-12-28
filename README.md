@@ -9,7 +9,7 @@
 
   <p align="center">
     <a href="https://neuron-website-ruby.vercel.app/"><img src="https://img.shields.io/badge/Web_Portal-neuron--website-3b82f6?style=for-the-badge&logo=vercel&logoColor=white" alt="Web Portal" /></a>
-    <a href="https://github.com/UnityNimit/Neuron/releases"><img src="https://img.shields.io/badge/Download_Installer-v1.1.0_x64-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download Installer" /></a>
+    <a href="https://github.com/UnityNimit/Neuron/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/Download_Installer-v1.2.0_x64-10b981?style=for-the-badge&logo=windows&logoColor=white" alt="Download Installer" /></a>
     <a href="docs/software_engineering/system_design_specification.md"><img src="https://img.shields.io/badge/System_Design-IEEE_829_Verified-8b5cf6?style=for-the-badge&logo=diagramsdotnet&logoColor=white" alt="System Design" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License MIT" /></a>
   </p>
@@ -661,41 +661,61 @@ OK (100% Pass Rate)
 
 ---
 
-### Option A: Standalone Windows Installer (Recommended)
-1. Download **`Neuron_1.1.0_x64-setup.exe`** from [GitHub Releases](https://github.com/UnityNimit/Neuron/releases) or the [Web Portal](https://neuron-website-ruby.vercel.app/).
+### Option A: Standalone Release Installers (Recommended)
+1. Download **`Neuron_1.2.0_x64-setup.exe`** (or `.msi` on Windows, `.AppImage`/`.deb`/`.rpm` on Linux, `.dmg` on macOS) from [GitHub Releases v1.2.0](https://github.com/UnityNimit/Neuron/releases/tag/v1.2.0) or the [Web Portal](https://neuron-website-ruby.vercel.app/).
 2. Run the installer. Background sidecars and old instances are cleanly upgraded automatically.
 3. Launch **Neuron Spatial IDE**.
 
 ---
 
-### Option B: Building from Source
+### Option B: Building & Restoring Everything from Source
 
-#### 1. Clone the Repository
-```bash
+#### 1. Full Restore Quick-Start (Windows PowerShell)
+Run this after cloning to restore your entire local setup across backend, desktop IDE, VS Code extension, and website:
+```powershell
 git clone https://github.com/UnityNimit/Neuron.git
 cd Neuron
-```
 
-#### 2. Configure Backend Sidecar
-```bash
+# 1. Python Backend
 cd backend
 python -m venv venv
+.\venv\Scripts\pip install -r requirements.txt
+# Optional sidecar rebuild for desktop bundling:
+# .\venv\Scripts\python build_sidecar.py
+cd ..
 
-# On Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# On Linux/macOS:
-# source venv/bin/activate
+# 2. Desktop Frontend (Tauri + React + PixiJS)
+cd frontend
+npm install
+# npm run tauri dev   (or: npm run tauri build)
+cd ..
 
-pip install -r requirements.txt
+# 3. VS Code Extension (Spatial Map v1.2.3)
+cd vscode-extension
+npm install
+npm run build
+npm run package
+code --install-extension ".\neuron-spatial-map-1.2.3.vsix" --force
+cd ..
+
+# 4. Website (or clone https://github.com/UnityNimit/Neuron-Website.git directly)
+cd Neuron-Website
+npm install
+cd ..
 ```
 
-#### 3. Start Backend Development Server
+#### 2. Step-by-Step Backend & Desktop Launch
 ```bash
+# Start Python Backend Sidecar
+cd backend
+python -m venv venv
+# Windows PowerShell: .\venv\Scripts\Activate.ps1
+# Linux/macOS:        source venv/bin/activate
+pip install -r requirements.txt
 python main.py
 # Server listening at http://127.0.0.1:8000 (WebSocket at ws://127.0.0.1:8000/ws)
 ```
 
-#### 4. Configure & Launch Desktop Client
 In a new terminal:
 ```bash
 cd frontend
@@ -709,15 +729,29 @@ npm run dev
 # Browser UI available at http://localhost:5173
 ```
 
-#### 5. Compiling Production Bundles
+#### 3. Compiling Production Bundles
 ```bash
 # 1. Compile backend into standalone binary sidecar
 cd backend
 python build_sidecar.py
 
-# 2. Compile native desktop installer (.exe / .app / .deb)
+# 2. Compile native desktop installer (.exe / .msi / .app / .deb)
 cd ../frontend
 npm run tauri:build
+
+# 3. Build, package, and install the VS Code extension (v1.2.3)
+cd ../vscode-extension
+npm install
+npm run build
+npm run package
+code --install-extension "./neuron-spatial-map-1.2.3.vsix" --force
+code --list-extensions --show-versions
+
+# 4. Run or build the Website (standalone mirror: https://github.com/UnityNimit/Neuron-Website.git)
+cd ../Neuron-Website
+npm install
+npm run dev
+# npm run build
 ```
 
 ---
